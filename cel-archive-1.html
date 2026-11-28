@@ -657,6 +657,7 @@ const EMO=[
   {k:"mindblown",e:"🤯", l:"Blew my mind"},
   {k:"angry",    e:"😡", l:"Pissed me off"},
   {k:"scared",   e:"😨", l:"Scared me"},
+  {k:"conflicted",e:"🫤", l:"Conflicted"},
   {k:"bored",    e:"😑", l:"Bored me"}];
 const EMO_BY=Object.fromEntries(EMO.map(o=>[o.k,o]));
 function emoList(it){return (it&&Array.isArray(it.emotions)?it.emotions:[]).map(k=>EMO_BY[k]).filter(Boolean);}
