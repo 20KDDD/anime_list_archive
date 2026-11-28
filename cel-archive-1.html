@@ -239,6 +239,22 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .cfrow .plus:hover{border-color:var(--accent);color:var(--accent)}
 .cfrow .favbtn2{flex:0 0 auto;background:transparent;border:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
 .cfrow .favbtn2[aria-pressed="true"]{color:var(--accent)}
+/* "my take" + emotion tags at the bottom of a card */
+.taketags{display:flex;flex-wrap:wrap;gap:5px}
+.taketag{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;line-height:1.4}
+.taketag.note{background:color-mix(in srgb,var(--gold,#F5C542) 16%,transparent);color:var(--gold,#F5C542);border:1px solid color-mix(in srgb,var(--gold,#F5C542) 34%,transparent)}
+.taketag.emo{background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
+/* sticky-note review textarea */
+.stickywrap{background:#F6E58D;background:linear-gradient(170deg,#F7EB9A,#F2D96B);border-radius:4px 4px 10px 4px;padding:12px 13px 14px;box-shadow:0 6px 16px rgba(0,0,0,.35);transform:rotate(-.5deg)}
+.stickywrap .sticky{width:100%;background:transparent;border:none;resize:vertical;color:#3a2e05;font-family:"Segoe Print","Comic Sans MS",system-ui,sans-serif;font-size:14px;line-height:1.5;outline:none}
+.stickywrap .sticky::placeholder{color:#8a7a2a}
+/* emotion picker */
+.emopick{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.emopick .emo{font-size:20px;line-height:1;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:6px 9px;cursor:pointer;filter:grayscale(.6);opacity:.65;transition:transform .12s ease,filter .12s ease,opacity .12s ease}
+.emopick .emo:hover{transform:translateY(-2px)}
+.emopick .emo.on{filter:none;opacity:1;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--surface-2))}
+.emopick .emoclear{background:transparent;border:none;color:var(--muted);font-size:13px;cursor:pointer;padding:4px 6px}
+.emopick .emolbl{font-size:12px;color:var(--muted);font-weight:700;margin-left:2px}
 /* retained (used outside the card too) */
 .chip{font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--ink)}
 .flag{font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px dashed var(--st-on_hold);color:var(--st-on_hold)}
@@ -583,6 +599,7 @@ button.tcard{font:inherit;color:inherit;text-align:left;cursor:pointer;position:
           <option value="year_desc">Release year, newest</option>
           <option value="year_asc">Release year, oldest</option>
           <option value="watched">Year watched, newest</option>
+          <option value="emotion">Most emotional</option>
         </select></div>
           </div>
         </div>
@@ -630,6 +647,8 @@ function kindMatch(k,sel){return k===sel}
 const KIND_LABEL=Object.fromEntries(KINDS.map(s=>[s.k,s.label]));
 const TYPES=["TV","Movie","OVA","ONA","Special","Short","Web series"];
 const GENRES=["Action","Adventure","Comedy","Drama","Fantasy","Romance","Sci-Fi","Slice of Life","Mystery","Horror","Thriller","Psychological","Supernatural","Sports","Mecha","Music","Isekai","Historical","Martial Arts","Military","School","Space","Detective","Vampire","Parody","Family","Kids","Harem","Ecchi","Iyashikei","Mahou Shoujo","Idol","Yuri","Yaoi (BL)","Gore","Cultivation","Wuxia","Xianxia"];
+/* emotional impact levels 1–5 (how hard a show hit you) */
+const EMO=[{e:"🙂",l:"Barely"},{e:"😌",l:"Warmed me"},{e:"🥹",l:"Got to me"},{e:"😢",l:"Teary"},{e:"😭",l:"Wrecked me"}];
 const GENRE_ALIAS={"sci fi":"Sci-Fi","scifi":"Sci-Fi","science fiction":"Sci-Fi","sol":"Slice of Life","slice-of-life":"Slice of Life","romcom":["Romance","Comedy"],"rom com":["Romance","Comedy"],"rom-com":["Romance","Comedy"],"psych":"Psychological","sport":"Sports","martial art":"Martial Arts","romantic":"Romance","funny":"Comedy","scary":"Horror","mech":"Mecha","robots":"Mecha","magic":"Fantasy","superpower":"Supernatural","super power":"Supernatural","magical girl":"Mahou Shoujo","mahou shojo":"Mahou Shoujo","healing":"Iyashikei","bl":"Yaoi (BL)","boys love":"Yaoi (BL)","boys' love":"Yaoi (BL)","yaoi":"Yaoi (BL)","shounen-ai":"Yaoi (BL)","shonen-ai":"Yaoi (BL)","gl":"Yuri","girls love":"Yuri","girls' love":"Yuri","shoujo-ai":"Yuri","shojo-ai":"Yuri","idols":"Idol","gory":"Gore","reverse harem":"Harem"};
 GENRES.forEach(g=>{GENRE_ALIAS[g.toLowerCase()]=g});
 const DEMOS=[{k:"shounen",label:"Shounen"},{k:"seinen",label:"Seinen"},{k:"shoujo",label:"Shoujo"},{k:"josei",label:"Josei"},{k:"kodomo",label:"Kids (Kodomo)"},{k:"general",label:"General / all ages"}];
@@ -799,7 +818,8 @@ function viewItems(){
     score_asc:(a,b)=>((a.score||Infinity)-(b.score||Infinity))||String(a.title).localeCompare(b.title),
     year_desc:(a,b)=>(b.year||0)-(a.year||0),
     year_asc:(a,b)=>(a.year||9999)-(b.year||9999),
-    watched:(a,b)=>(b.watchedYear||0)-(a.watchedYear||0)||(b.updatedAt||0)-(a.updatedAt||0)};
+    watched:(a,b)=>(b.watchedYear||0)-(a.watchedYear||0)||(b.updatedAt||0)-(a.updatedAt||0),
+    emotion:(a,b)=>((+b.emotion||0)-(+a.emotion||0))||(b.score||0)-(a.score||0)||String(a.title).localeCompare(b.title)};
   return list.sort(by[state.sort]||by.updated);
 }
 
@@ -1073,7 +1093,7 @@ function openSetObj(set){
   if(!set||!set.items||!set.items.length)return;
   openSheet(`<header><h2>${esc(set.title)}</h2><span class="mono" style="color:var(--muted);font-size:13px">${set.items.length} title${set.items.length===1?"":"s"}</span><button class="x" data-close aria-label="Close">×</button></header>
     <div class="body"><div class="dlist">${set.items.map(it=>`<button type="button" class="drow" data-id="${esc(it.id)}">
-      ${(it.poster&&!isAdultTitle(it))?`<img src="${esc(it.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'dph'}))">`:`<span class="dph"></span>`}
+      ${it.poster?`<img src="${esc(it.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'dph'}))">`:`<span class="dph"></span>`}
       <span class="dt"><b>${it.favorite?`<span class="fav">♥</span> `:""}${esc(it.title)}</b><small>${[KIND_LABEL[it.kind],DEMO_LABEL[it.demo],it.type,it.year,it.status!=="completed"?ST_LABEL[it.status]:""].filter(Boolean).map(esc).join(" · ")}</small></span>
       <span class="ds${it.score?"":" none"}">${it.score||"–"}</span></button>`).join("")}</div></div>
     <div class="foot-bar"><span class="sp help">Tap a show to open it.</span><button class="btn" data-close>Close</button></div>`,true);
@@ -1186,7 +1206,7 @@ function cardHTML(it){
   return `<article class="card${it._example?" example":""}" style="--st:var(--st-${st})" data-id="${esc(it.id)}" tabindex="0" role="button" aria-label="${esc(it.title)}, open details">
     <div class="posterbox">
       <div class="pfallback" style="background:${posterGrad(it.id||it.title)}"></div>
-      ${(it.poster&&!isAdultTitle(it))?`<img class="cposter" src="${esc(it.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('.card').classList.add('noimg')">`:``}
+      ${it.poster?`<img class="cposter" src="${esc(it.poster)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('.card').classList.add('noimg')">`:``}
       <span class="medal${it.score?"":" none"}">${it.score||"–"}</span>
       ${(!it._example&&it.alScore!=null)?(it.score?(()=>{const dd=it.score-it.alScore,even=Math.abs(dd)<0.25,cls=even?"even":(dd>0?"up":"down"),ar=even?"≈":(dd>0?"▲":"▼");return `<span class="commdelta ${cls}" title="Community ${it.alScore.toFixed(1)} · you ${it.score}">${ar} ${even?"0":(dd>0?"+":"")+dd.toFixed(1)}</span>`;})():`<span class="commdelta comm" title="Community score · you haven't rated this yet">☆ ${it.alScore.toFixed(1)}</span>`):""}
       ${aoYears.length?`<span class="aotybadge" title="Your Anime of the Year">🏆 ${aoYears.join(", ")}</span>`:""}
@@ -1202,6 +1222,7 @@ function cardHTML(it){
         ${it._example?"":`<button class="favbtn2" data-fav="${esc(it.id)}" aria-pressed="${!!it.favorite}" aria-label="${it.favorite?"Remove from":"Add to"} favorites">${it.favorite?"♥":"♡"}</button>`}
         ${st==="watching"&&!it._example?`<button class="plus" data-done="${esc(it.id)}" aria-label="Mark ${esc(it.title)} as finished">✓ Finish</button>`:""}
       </div>
+      ${(!it._example&&(it.review||+it.emotion))?`<div class="taketags">${it.review?`<span class="taketag note" title="You wrote a review / hot take">📝 My take</span>`:""}${(+it.emotion)?`<span class="taketag emo" title="${esc(EMO[(+it.emotion)-1].l)}">${EMO[(+it.emotion)-1].e} ${esc(EMO[(+it.emotion)-1].l)}</span>`:""}</div>`:""}
     </div>
   </article>`;
 }
@@ -1525,6 +1546,14 @@ function openEdit(it){
         <div style="display:flex;gap:6px;margin-top:4px"><input type="text" id="gCustom" placeholder="Add another genre"><button type="button" class="btn sm" id="gAdd">Add</button></div>
       </div>
       <div class="field"><label for="eNotes">What I think of it</label><textarea id="eNotes" rows="3" placeholder="Your thoughts, where you watched it, who recommended it…">${esc(d.notes||"")}</textarea></div>
+      <div class="field"><label for="eReview">My review / hot take <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— the stuff you have a lot to say about</span></label>
+        <div class="stickywrap"><textarea id="eReview" class="sticky" rows="5" placeholder="Pour it out… the hot take, what hit, what didn't, the moment it clicked, who you'd recommend it to.">${esc(d.review||"")}</textarea></div></div>
+      <div class="field"><label>How much it hit you <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— some wreck you more than others</span></label>
+        <div class="emopick" id="eEmotion" data-val="${+d.emotion||0}">
+          ${EMO.map((o,i)=>`<button type="button" class="emo${(+d.emotion||0)===i+1?" on":""}" data-emo="${i+1}" title="${esc(o.l)}">${o.e}</button>`).join("")}
+          <button type="button" class="emoclear" data-emo="0" title="Clear">✕</button>
+          <span class="emolbl">${(+d.emotion)?esc(EMO[(+d.emotion)-1].l):"Not set"}</span>
+        </div></div>
       <div class="form-grid">
         <div class="field c3"><label for="eRe">Times rewatched</label><input type="number" id="eRe" min="0" inputmode="numeric" value="${esc(d.rewatches||"")}"></div>
         <div class="field c3" style="justify-content:flex-end"><label class="check"><input type="checkbox" id="eFav"${d.favorite?" checked":""}> Favorite</label></div>
@@ -1607,6 +1636,8 @@ function openEdit(it){
   const syncSub=()=>{const w=$("#eSubWrap");if(w)w.hidden=$("#eKind").value!=="cartoon";};syncSub();
   $("#eKind").addEventListener("change",()=>{syncSub();reSrc();});
   $("#eType").addEventListener("change",reSrc);
+  const emoWrap=$("#eEmotion");
+  if(emoWrap)emoWrap.addEventListener("click",e=>{const btn=e.target.closest("[data-emo]");if(!btn)return;const v=+btn.dataset.emo;emoWrap.dataset.val=v;emoWrap.querySelectorAll(".emo").forEach(x=>x.classList.toggle("on",+x.dataset.emo===v));const lbl=emoWrap.querySelector(".emolbl");if(lbl)lbl.textContent=v?EMO[v-1].l:"Not set";});
   const drawP=()=>{$("#pImgBox").innerHTML=poster?`<img class="pimg" src="${esc(poster)}" alt="" referrerpolicy="no-referrer">`:`<div class="pimg">No poster</div>`;$("#ePRemove").hidden=!poster};drawP();
   $("#ePRemove").onclick=()=>{poster=null;alUrl=null;drawP();$("#ePMsg").textContent="Poster removed. Save to keep the change."};
   const applyAniList=m=>{
@@ -1757,7 +1788,7 @@ function openEdit(it){
     const now=Date.now();
     const out={...d,poster:poster||null,alUrl:poster?(alUrl||null):null,posterTried:poster?false:!!d.posterTried,title,altTitle:$("#eAlt").value.trim()||null,kind:$("#eKind").value,sub:($("#eKind").value==="cartoon"?($("#eSub").value||null):null),demo:$("#eDemo").value||null,type,year:toInt($("#eYear").value),
       status,watchedYear:toInt($("#eWatched").value),startDate:$("#eStart").value||null,finishDate:$("#eFinish").value||null,score,genres,
-      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:$("#eNotes").value.trim()||null,alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
+      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:$("#eNotes").value.trim()||null,review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),emotion:($("#eEmotion")?(+$("#eEmotion").dataset.val||null):(d.emotion||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
     delete out.epWatched;delete out.epTotal;
     const wasWatched=new Set(seasonsOf(d).filter(x=>x.watched).map(x=>x.n));
     const fin=seasons.map((x,i)=>({x,i,w:status==="completed"?true:!!x.watched})).filter(o=>o.w&&!wasWatched.has(o.i+1)&&!o.x._manual&&o.x.effect==null);
@@ -1778,7 +1809,7 @@ function openEdit(it){
     if(isNew){const dup=findDup(title);if(dup){
       updatedDup=dup;
       Object.assign(out,{id:dup.id,title:dup.title,createdAt:dup.createdAt||now,favorite:out.favorite||!!dup.favorite,poster:out.poster||dup.poster||null,alUrl:out.poster?out.alUrl:(dup.alUrl||null),
-        notes:out.notes||dup.notes||null,rewatches:out.rewatches??dup.rewatches??null,startDate:out.startDate||dup.startDate||null,finishDate:out.finishDate||dup.finishDate||null,
+        notes:out.notes||dup.notes||null,review:out.review||dup.review||null,emotion:out.emotion||dup.emotion||null,rewatches:out.rewatches??dup.rewatches??null,startDate:out.startDate||dup.startDate||null,finishDate:out.finishDate||dup.finishDate||null,
         watchedYear:out.watchedYear||dup.watchedYear||null,year:out.year||dup.year||null,altTitle:out.altTitle||dup.altTitle||null,demo:out.demo||dup.demo||null,
         genres:out.genres.length?out.genres:(dup.genres||[])});
       if(dup.score&&out.score&&out.score!==dup.score){out.scoreDate=now}
@@ -2452,7 +2483,7 @@ async function alSeasonChain(id){
 let postersRunning=false;
 async function findPosters(src,manual){
   if(postersRunning){if(manual)toast("Already finding posters…");return}
-  const todo=src.filter(x=>x&&x.id&&!x.poster&&(manual||!x.posterTried)&&!x._example&&!isAdultTitle(x)).map(x=>store.items.get(x.id)||x);
+  const todo=src.filter(x=>x&&x.id&&!x.poster&&(manual||!x.posterTried)&&!x._example).map(x=>store.items.get(x.id)||x);
   if(!todo.length){if(manual)toast("Every title already has a poster, or AniList doesn't list it.");return}
   postersRunning=true;let found=0,done=0;const B=10;
   try{
