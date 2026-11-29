@@ -696,8 +696,12 @@ const EMO_BY=Object.fromEntries(EMO.map(o=>[o.k,o]));
 function emoList(it){return (it&&Array.isArray(it.emotions)?it.emotions:[]).map(k=>EMO_BY[k]).filter(Boolean);}
 /* ---- Shelves view: one main genre per show (specific beats generic) ---- */
 const GENRE_PRIORITY=["Isekai","Mecha","Mahou Shoujo","Idol","Sports","Music","Martial Arts","Cultivation","Wuxia","Xianxia","Space","Vampire","Detective","Military","Historical","Psychological","Mystery","Horror","Thriller","Supernatural","Sci-Fi","Slice of Life","Iyashikei","Harem","Ecchi","Romance","School","Fantasy","Adventure","Action","Drama","Parody","Comedy","Family","Kids"];
+const POKEMON_RE=/pok[eé]mon|pocket monsters/i;
 function mainGenreOf(it){
-  if(it&&it.mainGenre)return it.mainGenre;
+  if(it&&it.mainGenre)return it.mainGenre; /* manual override wins */
+  if(it&&it.kind==="cartoon"&&it.sub==="superhero")return "Superhero"; /* your manual Cartoon type */
+  const t=String((it&&it.title)||"")+" "+String((it&&it.altTitle)||"");
+  if(POKEMON_RE.test(t))return "Pokémon";
   const gs=(it&&it.genres)||[];
   if(!gs.length)return "Unsorted";
   let best=gs[0],bi=1e9;
@@ -1648,7 +1652,6 @@ function openEdit(it){
       <div class="field"><label for="eShelf">Shelf <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— which row in Shelves view (blank = auto by genre). Type a custom bucket like Superhero or Pokémon.</span></label>
         <input type="text" id="eShelf" list="shelfOpts" placeholder="Auto (${esc(mainGenreOf(d))})" value="${esc(d.mainGenre||"")}">
         <datalist id="shelfOpts">${[...new Set([...(d.genres||[]),...shelfNames()])].map(g=>`<option value="${esc(g)}">`).join("")}</datalist></div>
-      <div class="field"><label for="eNotes">What I think of it</label><textarea id="eNotes" rows="3" placeholder="Your thoughts, where you watched it, who recommended it…">${esc(d.notes||"")}</textarea></div>
       <div class="field"><label for="eReview">My review / hot take <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— the stuff you have a lot to say about</span></label>
         <div class="stickywrap"><textarea id="eReview" class="sticky" rows="5" placeholder="Pour it out… the hot take, what hit, what didn't, the moment it clicked, who you'd recommend it to.">${esc(d.review||"")}</textarea></div></div>
       <div class="field"><label>How it made you feel <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— tap all that apply</span></label>
@@ -1889,7 +1892,7 @@ function openEdit(it){
     const now=Date.now();
     const out={...d,poster:poster||null,alUrl:poster?(alUrl||null):null,posterTried:poster?false:!!d.posterTried,title,altTitle:$("#eAlt").value.trim()||null,kind:$("#eKind").value,sub:($("#eKind").value==="cartoon"?($("#eSub").value||null):null),demo:$("#eDemo").value||null,type,year:toInt($("#eYear").value),
       status,watchedYear:toInt($("#eWatched").value),startDate:$("#eStart").value||null,finishDate:$("#eFinish").value||null,score,genres,
-      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:$("#eNotes").value.trim()||null,review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),mainGenre:($("#eShelf")?($("#eShelf").value.trim()||null):(d.mainGenre||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
+      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:($("#eNotes")?($("#eNotes").value.trim()||null):(d.notes||null)),review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),mainGenre:($("#eShelf")?($("#eShelf").value.trim()||null):(d.mainGenre||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
     delete out.epWatched;delete out.epTotal;
     const wasWatched=new Set(seasonsOf(d).filter(x=>x.watched).map(x=>x.n));
     const fin=seasons.map((x,i)=>({x,i,w:status==="completed"?true:!!x.watched})).filter(o=>o.w&&!wasWatched.has(o.i+1)&&!o.x._manual&&o.x.effect==null);
