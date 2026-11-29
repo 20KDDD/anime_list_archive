@@ -179,6 +179,29 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 /* grid */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
 @media (max-width:560px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ptitle{font-size:13px}}
+.grid[hidden],.shelves[hidden]{display:none}
+/* view toggle */
+.viewbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.vtoggle{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--surface)}
+.vtoggle button{background:transparent;border:none;color:var(--muted);font:inherit;font-weight:700;font-size:13px;padding:8px 15px;cursor:pointer}
+.vtoggle button.on{background:var(--accent);color:var(--accent-ink)}
+.vgroup{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);font-weight:700}
+.vgroup[hidden]{display:none}
+.vgroup select{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font:inherit;font-size:13px;padding:6px 9px}
+/* shelves */
+.shelves{display:flex;flex-direction:column;gap:20px}
+.shelf{min-width:0}
+.shelfhd{display:flex;align-items:center;gap:9px;margin:0 2px 9px}
+.shelftitle{font-size:15px;font-weight:800;color:var(--ink)}
+.shelfn{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.shelfsee{margin-left:auto;background:transparent;border:none;color:var(--accent);font:inherit;font-weight:700;font-size:12.5px;cursor:pointer}
+.shelfrow{display:flex;gap:11px;overflow-x:auto;overflow-y:hidden;scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:2px 2px 8px}
+.shelfrow::-webkit-scrollbar{height:7px}
+.shelfrow::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+.shelfrow .card{flex:0 0 150px;width:150px}
+.banner.seeall{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.banner.seeall p{margin:0}
+@media (max-width:560px){.shelfrow .card{flex-basis:132px;width:132px}}
 /* poster-forward cards */
 .card{position:relative;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:0;display:flex;flex-direction:column;box-shadow:var(--shadow);overflow:hidden;min-width:0;cursor:pointer}
 .card:hover{border-color:var(--muted)}
@@ -603,7 +626,18 @@ button.tcard{font:inherit;color:inherit;text-align:left;cursor:pointer;position:
           </div>
         </div>
       <div id="bannerSlot"></div>
+      <div id="viewbar" class="viewbar">
+        <div class="vtoggle">
+          <button type="button" data-view="grid">▦ Grid</button>
+          <button type="button" data-view="shelves">▤ Shelves</button>
+        </div>
+        <label class="vgroup" id="vgroupWrap" hidden>Group by
+          <select id="shelfGroupSel"><option value="genre">Main genre</option><option value="status">Status</option></select>
+        </label>
+      </div>
+      <div id="seeallSlot"></div>
       <div id="grid" class="grid"></div>
+      <div id="shelves" class="shelves" hidden></div>
       <div id="emptySlot"></div>
       <div id="moreSlot"></div>
     </div>
@@ -660,6 +694,22 @@ const EMO=[
   {k:"bored",    e:"😑", l:"Bored me"}];
 const EMO_BY=Object.fromEntries(EMO.map(o=>[o.k,o]));
 function emoList(it){return (it&&Array.isArray(it.emotions)?it.emotions:[]).map(k=>EMO_BY[k]).filter(Boolean);}
+/* ---- Shelves view: one main genre per show (specific beats generic) ---- */
+const GENRE_PRIORITY=["Isekai","Mecha","Mahou Shoujo","Idol","Sports","Music","Martial Arts","Cultivation","Wuxia","Xianxia","Space","Vampire","Detective","Military","Historical","Psychological","Mystery","Horror","Thriller","Supernatural","Sci-Fi","Slice of Life","Iyashikei","Harem","Ecchi","Romance","School","Fantasy","Adventure","Action","Drama","Parody","Comedy","Family","Kids"];
+function mainGenreOf(it){
+  if(it&&it.mainGenre)return it.mainGenre;
+  const gs=(it&&it.genres)||[];
+  if(!gs.length)return "Unsorted";
+  let best=gs[0],bi=1e9;
+  gs.forEach(g=>{const i=GENRE_PRIORITY.indexOf(g),rank=i<0?500:i;if(rank<bi){bi=rank;best=g}});
+  return best;
+}
+function shelfNames(){const s=new Set();(typeof items==="function"?items():[]).forEach(x=>{if(x&&x.mainGenre)s.add(x.mainGenre)});return [...s].sort();}
+/* library view state */
+let libView=(lsGet("celarchive.libview")==="shelves")?"shelves":"grid";
+let shelfGroup=(lsGet("celarchive.shelfgroup")==="status")?"status":"genre";
+let seeAll=null; /* {group, value} when "See all" drills into one shelf */
+const SHELF_CAP=60;
 const GENRE_ALIAS={"sci fi":"Sci-Fi","scifi":"Sci-Fi","science fiction":"Sci-Fi","sol":"Slice of Life","slice-of-life":"Slice of Life","romcom":["Romance","Comedy"],"rom com":["Romance","Comedy"],"rom-com":["Romance","Comedy"],"psych":"Psychological","sport":"Sports","martial art":"Martial Arts","romantic":"Romance","funny":"Comedy","scary":"Horror","mech":"Mecha","robots":"Mecha","magic":"Fantasy","superpower":"Supernatural","super power":"Supernatural","magical girl":"Mahou Shoujo","mahou shojo":"Mahou Shoujo","healing":"Iyashikei","bl":"Yaoi (BL)","boys love":"Yaoi (BL)","boys' love":"Yaoi (BL)","yaoi":"Yaoi (BL)","shounen-ai":"Yaoi (BL)","shonen-ai":"Yaoi (BL)","gl":"Yuri","girls love":"Yuri","girls' love":"Yuri","shoujo-ai":"Yuri","shojo-ai":"Yuri","idols":"Idol","gory":"Gore","reverse harem":"Harem"};
 GENRES.forEach(g=>{GENRE_ALIAS[g.toLowerCase()]=g});
 const DEMOS=[{k:"shounen",label:"Shounen"},{k:"seinen",label:"Seinen"},{k:"shoujo",label:"Shoujo"},{k:"josei",label:"Josei"},{k:"kodomo",label:"Kids (Kodomo)"},{k:"general",label:"General / all ages"}];
@@ -819,6 +869,7 @@ function viewItems(){
     if(state.fan){ if(state.fan==="none"){ if(it.alScore!=null)return false } else if(it.alScore==null||Math.round(it.alScore)!==+state.fan)return false }
     if(state.year){ if(state.year==="none"){ if(it.year!=null)return false } else if(String(it.year)!==state.year)return false }
     if(state.sort==="emotion"&&!(Array.isArray(it.emotions)&&it.emotions.length))return false; /* "Shows I reacted to" sort also filters to tagged shows */
+    if(seeAll){ if(seeAll.group==="status"){ if((it.status||"plan")!==seeAll.value)return false } else if(mainGenreOf(it)!==seeAll.value)return false }
     if(q){ const hay=[DEMO_LABEL[it.demo],it.title,it.altTitle,it.notes,(it.genres||[]).join(" "),it.year,KIND_LABEL[it.kind]].join(" ").toLowerCase();if(!hay.includes(q))return false }
     return true;
   });
@@ -1375,17 +1426,50 @@ function render(){
   renderBand();renderTaste();renderAoty();renderRail();renderSelects();
   const list=viewItems();
   $("#bannerSlot").innerHTML=isExampleMode()?`<div class="banner"><p><b>Your library is empty.</b> The three cards below are examples so you can see how entries look. Add a title, or paste your Google Doc list into Bulk import. Everything saves in this browser, so download a backup from More now and then.</p><button class="btn primary sm" id="bannerBulk">Bulk import</button></div>`:(state.status==="hidden"?`<div class="banner"><p><b>Hidden titles.</b> These stay out of the rest of your library. Open one and uncheck <b>“Hide from library”</b> in its editor to bring it back.</p></div>`:"");
-  const vk=[state.status,state.q,state.kind,state.sub,state.format,state.genre,state.demo,state.rating,state.fan,state.year,state.sort].join("|");
+  const vk=[state.status,state.q,state.kind,state.sub,state.format,state.genre,state.demo,state.rating,state.fan,state.year,state.sort,libView,shelfGroup,seeAll?seeAll.group+seeAll.value:""].join("|");
   if(vk!==lastViewKey){shownCount=PAGE_SIZE;lastViewKey=vk}
-  $("#grid").innerHTML=list.slice(0,shownCount).map(cardHTML).join("");
-  const left=list.length-shownCount;
-  $("#moreSlot").innerHTML=left>0?`<div class="more"><button type="button" class="btn" id="btnMore">Load ${Math.min(PAGE_SIZE,left)} more</button><span class="help">Showing ${shownCount} of ${list.length}</span></div>`:"";
-  $("#emptySlot").innerHTML=list.length?"":`<div class="empty">${state.status==="fav"&&!state.q&&!state.kind&&!state.genre&&!state.demo?"No favorites yet. Tap the ♡ on any card to add one.":"Nothing matches these filters."}</div>`;
+  /* view toggle chrome */
+  const vgw=$("#vgroupWrap");if(vgw)vgw.hidden=(libView!=="shelves"||!!seeAll);
+  const sgs=$("#shelfGroupSel");if(sgs)sgs.value=shelfGroup;
+  $("#viewbar").querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("on",b.dataset.view===libView));
+  const shelvesMode=libView==="shelves"&&!seeAll;
+  $("#grid").hidden=shelvesMode;
+  $("#shelves").hidden=!shelvesMode;
+  if(shelvesMode){
+    renderShelves(list);
+    $("#moreSlot").innerHTML="";$("#seeallSlot").innerHTML="";
+    $("#emptySlot").innerHTML=list.length?"":`<div class="empty">Nothing matches these filters.</div>`;
+  }else{
+    $("#seeallSlot").innerHTML=seeAll?`<div class="banner seeall"><p><b>${esc(seeAll.label||seeAll.value)}</b> — ${list.length} title${list.length===1?"":"s"}.</p><button class="btn sm" id="backAll">← Back to shelves</button></div>`:"";
+    $("#grid").innerHTML=list.slice(0,shownCount).map(cardHTML).join("");
+    const left=list.length-shownCount;
+    $("#moreSlot").innerHTML=left>0?`<div class="more"><button type="button" class="btn" id="btnMore">Load ${Math.min(PAGE_SIZE,left)} more</button><span class="help">Showing ${shownCount} of ${list.length}</span></div>`:"";
+    $("#emptySlot").innerHTML=list.length?"":`<div class="empty">${state.status==="fav"&&!state.q&&!state.kind&&!state.genre&&!state.demo?"No favorites yet. Tap the ♡ on any card to add one.":"Nothing matches these filters."}</div>`;
+    const ba=$("#backAll");if(ba)ba.onclick=()=>{seeAll=null;render();};
+  }
   const bb=$("#bannerBulk");if(bb)bb.onclick=openBulk;
   if(window.updateFilterChrome)window.updateFilterChrome();
   if(window.setRailH)window.setRailH();
 }
 
+function renderShelves(list){
+  const groups=new Map();
+  const statusOrder=["watching","unfinished","on_hold","completed","plan","dropped"];
+  list.forEach(it=>{
+    let key,label;
+    if(shelfGroup==="status"){key=it.status||"plan";label=ST_LABEL[key]||key;}
+    else{key=mainGenreOf(it);label=key;}
+    if(!groups.has(key))groups.set(key,{label,items:[]});
+    groups.get(key).items.push(it);
+  });
+  let entries=[...groups.entries()];
+  if(shelfGroup==="status")entries.sort((a,b)=>statusOrder.indexOf(a[0])-statusOrder.indexOf(b[0]));
+  else entries.sort((a,b)=>b[1].items.length-a[1].items.length||String(a[1].label).localeCompare(String(b[1].label)));
+  $("#shelves").innerHTML=entries.map(([key,g])=>{
+    const shown=g.items.slice(0,SHELF_CAP), more=g.items.length-shown.length;
+    return `<section class="shelf"><div class="shelfhd"><span class="shelftitle">${esc(g.label)}</span><span class="shelfn">${g.items.length}</span>${more>0?`<button type="button" class="shelfsee" data-seeall="${esc(key)}">See all ${g.items.length} →</button>`:""}</div><div class="shelfrow">${shown.map(cardHTML).join("")}</div></section>`;
+  }).join("")||`<div class="empty">Nothing to shelve.</div>`;
+}
 /* ---------- events: Anime of the Year ---------- */
 $("#aoty").addEventListener("click",e=>{
   const k=e.target.closest("[data-awkey]");
@@ -1452,7 +1536,7 @@ $("#fsort").addEventListener("change",e=>{state.sort=e.target.value;lsSet("celar
   window.setRailH();window.addEventListener("resize",window.setRailH);
   window.addEventListener("orientationchange",()=>setTimeout(window.setRailH,150));
 })();
-$("#grid").addEventListener("click",async e=>{
+async function handleCardClick(e){
   const fv=e.target.closest("[data-fav]");
   if(fv){e.stopPropagation();const it=store.items.get(fv.dataset.fav);if(!it)return;
     const on=!it.favorite;
@@ -1467,8 +1551,12 @@ $("#grid").addEventListener("click",async e=>{
   const c=e.target.closest(".card");if(!c)return;
   if(c.classList.contains("example")){toast("That’s an example card. Add your own title to get started.");return}
   openEdit(store.items.get(c.dataset.id));
-});
+}
+$("#grid").addEventListener("click",handleCardClick);
 $("#grid").addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.classList.contains("card")){e.preventDefault();e.target.click()}});
+$("#shelves").addEventListener("click",e=>{const sa=e.target.closest("[data-seeall]");if(sa){const key=sa.dataset.seeall;seeAll={group:shelfGroup,value:key,label:(shelfGroup==="status"?(ST_LABEL[key]||key):key)};render();return;}handleCardClick(e);});
+$("#viewbar").addEventListener("click",e=>{const vb=e.target.closest("[data-view]");if(!vb)return;libView=vb.dataset.view;lsSet("celarchive.libview",libView);seeAll=null;render();});
+$("#shelfGroupSel").addEventListener("change",e=>{shelfGroup=e.target.value;lsSet("celarchive.shelfgroup",shelfGroup);render();});
 $("#btnAdd").onclick=()=>openEdit(null);
 $("#btnBulk").onclick=openBulk;
 $("#btnXlsx").onclick=openShare;
@@ -1557,6 +1645,9 @@ function openEdit(it){
         <div class="gpick" id="gPick"></div>
         <div style="display:flex;gap:6px;margin-top:4px"><input type="text" id="gCustom" placeholder="Add another genre"><button type="button" class="btn sm" id="gAdd">Add</button></div>
       </div>
+      <div class="field"><label for="eShelf">Shelf <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— which row in Shelves view (blank = auto by genre). Type a custom bucket like Superhero or Pokémon.</span></label>
+        <input type="text" id="eShelf" list="shelfOpts" placeholder="Auto (${esc(mainGenreOf(d))})" value="${esc(d.mainGenre||"")}">
+        <datalist id="shelfOpts">${[...new Set([...(d.genres||[]),...shelfNames()])].map(g=>`<option value="${esc(g)}">`).join("")}</datalist></div>
       <div class="field"><label for="eNotes">What I think of it</label><textarea id="eNotes" rows="3" placeholder="Your thoughts, where you watched it, who recommended it…">${esc(d.notes||"")}</textarea></div>
       <div class="field"><label for="eReview">My review / hot take <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— the stuff you have a lot to say about</span></label>
         <div class="stickywrap"><textarea id="eReview" class="sticky" rows="5" placeholder="Pour it out… the hot take, what hit, what didn't, the moment it clicked, who you'd recommend it to.">${esc(d.review||"")}</textarea></div></div>
@@ -1798,7 +1889,7 @@ function openEdit(it){
     const now=Date.now();
     const out={...d,poster:poster||null,alUrl:poster?(alUrl||null):null,posterTried:poster?false:!!d.posterTried,title,altTitle:$("#eAlt").value.trim()||null,kind:$("#eKind").value,sub:($("#eKind").value==="cartoon"?($("#eSub").value||null):null),demo:$("#eDemo").value||null,type,year:toInt($("#eYear").value),
       status,watchedYear:toInt($("#eWatched").value),startDate:$("#eStart").value||null,finishDate:$("#eFinish").value||null,score,genres,
-      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:$("#eNotes").value.trim()||null,review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
+      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:$("#eNotes").value.trim()||null,review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),mainGenre:($("#eShelf")?($("#eShelf").value.trim()||null):(d.mainGenre||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
     delete out.epWatched;delete out.epTotal;
     const wasWatched=new Set(seasonsOf(d).filter(x=>x.watched).map(x=>x.n));
     const fin=seasons.map((x,i)=>({x,i,w:status==="completed"?true:!!x.watched})).filter(o=>o.w&&!wasWatched.has(o.i+1)&&!o.x._manual&&o.x.effect==null);
