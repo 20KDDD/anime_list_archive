@@ -3326,6 +3326,10 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".cach-ctrl{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center}"+
       ".cach-ctrl button{flex:0 0 auto;background:var(--surface-2);border:1px solid var(--line);color:var(--ink);border-radius:8px;font-size:12px;font-weight:700;padding:3px 8px;cursor:pointer;white-space:nowrap}"+
       ".cach-ctrl .del{color:var(--st-dropped);margin-left:auto}"+
+      ".cach-hint{font-size:11px;color:var(--muted);font-weight:700}"+
+      ".cach-rankrow{display:flex;align-items:center;gap:10px}"+
+      ".cach-rankrow .cach-inp{max-width:110px;text-align:center;font-size:17px;font-weight:800}"+
+      ".cach-rankhint{font-size:12px;color:var(--muted);font-weight:700}"+
       ".cach-card{cursor:pointer}"+
       ".cach-pick{display:flex;align-items:center;gap:10px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:4px 0 2px}"+
       ".cach-pick img{width:40px;height:52px;object-fit:cover;border-radius:7px;background:var(--surface);flex:0 0 auto}"+
@@ -3431,7 +3435,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
           (c.tier?'<span class="cach-ar" style="top:auto;bottom:8px;left:8px;right:auto;background:'+TIER_COLOR[c.tier]+';color:#1a1020">'+c.tier+'</span>':'')+
           (c.arche?'<span class="cach-ar">'+esc(DERE_LABEL[c.arche]||"")+'</span>':'')+'</div>'+
           '<div class="cach-info"><div class="cach-nm">'+esc(c.name)+'</div><div class="cach-fr">from <b>'+esc(c.from||"—")+'</b></div>'+
-          '<div class="cach-ctrl"><button data-act="up" data-id="'+c.id+'" aria-label="Move up">↑</button><button data-act="down" data-id="'+c.id+'" aria-label="Move down">↓</button><button class="del" data-act="del" data-id="'+c.id+'" aria-label="Remove">Remove</button></div>'+
+          '<div class="cach-ctrl"><span class="cach-hint">Tap to set rank</span><button class="del" data-act="del" data-id="'+c.id+'" aria-label="Remove">Remove</button></div>'+
           '</div></article>';
       }).join("")+'</div>';
     });
@@ -3458,6 +3462,15 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     return h;
   }
 
+  function reorderToRank(id,cat,pos){
+    var sub=chars.filter(function(c){return c.cat===cat});
+    var from=-1,i;for(i=0;i<sub.length;i++)if(sub[i].id===id){from=i;break}
+    if(from<0||isNaN(pos))return;
+    pos=Math.max(1,Math.min(sub.length,pos))-1;
+    if(pos===from)return;
+    var moved=sub.splice(from,1)[0];sub.splice(pos,0,moved);
+    var si=0;chars=chars.map(function(x){return x.cat===cat?sub[si++]:x});
+  }
   function move(id,dir){
     var c=null,i;for(i=0;i<chars.length;i++)if(chars[i].id===id){c=chars[i];break}
     if(!c)return;
@@ -3474,6 +3487,10 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
   function openModal(existing){
     var editing=!!existing;
     pending = editing ? {name:existing.name,from:existing.from,img:existing.img||null,cat:existing.cat||"girl"} : null;
+    var curCat = editing ? (existing.cat||"girl") : "girl";
+    var curSub = chars.filter(function(c){return c.cat===curCat});
+    var curRank = editing ? (curSub.map(function(c){return c.id}).indexOf(existing.id)+1) : 0;
+    var curCount = curSub.length;
     var mode="char";
     var scrim=document.createElement("div");scrim.className="cach-scrim";scrim.id="cach-scrim";
     scrim.innerHTML='<div class="cach-modal" role="dialog" aria-modal="true">'+
@@ -3486,6 +3503,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       '<div id="cach-pickwrap"></div>'+
       '<div class="cach-field" style="margin-top:14px"><label>Category</label><div class="cach-catpick" id="cach-cat">'+
         cats.map(function(c){return '<button type="button" data-cat="'+c[0]+'">'+c[1].replace("Best ","")+'</button>'}).join("")+'</div></div>'+
+      (editing?'<div class="cach-field"><label>Rank placement <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— type a number, 1 = top of its group (of '+curCount+')</span></label><div class="cach-rankrow"><input class="cach-inp" id="cach-rank" type="number" inputmode="numeric" min="1" max="'+curCount+'" value="'+curRank+'"><span class="cach-rankhint">#'+curRank+' now</span></div></div>':'')+
       '<div class="cach-field"><label>Archetype (powers your taste type)</label><div class="cach-catpick" id="cach-arche">'+
         DERE_LIST.map(function(e){var desc=e[1].split(" — ")[1]||"";return '<button type="button" data-ar="'+e[0]+'"'+(desc?' title="'+esc(desc)+'"':'')+'>'+esc(e[0]?DERE_LABEL[e[0]]:"None")+'</button>'}).join("")+'</div>'+
         '<ul class="cach-legend">'+DERE_LIST.filter(function(e){return e[0]}).map(function(e){var p=e[1].split(" — ");return '<li><b>'+esc(p[0])+'</b> — '+esc(p[1]||"")+'</li>'}).join("")+'</ul></div>'+
@@ -3553,6 +3571,8 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
           chars[i].name=pending.name;chars[i].from=pending.from;chars[i].img=pending.img||null;
           chars[i].cat=cat||"girl";chars[i].arche=arche;chars[i].tier=tier;break;
         }
+        var rankEl=scrim.querySelector("#cach-rank");
+        if(rankEl)reorderToRank(existing.id,cat||"girl",parseInt(rankEl.value,10));
       } else {
         chars.push({id:newId(),name:pending.name,from:pending.from,img:pending.img||null,cat:cat||"girl",arche:arche,tier:tier});
       }
