@@ -3694,7 +3694,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
 
   var items = load();
   var filterType = "all";
-  var filterStatus = "all";
+  var filterColl = "all";  /* "all" | "fav" | a status key */
   var q = "";
   var sort = lsGet("celarchive.readsort") || "updated";
   var page = null;
@@ -3702,6 +3702,98 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
   function load(){try{var a=JSON.parse(lsGet(LS)||"[]");return Array.isArray(a)?a:[]}catch(e){return []}}
   function save(){lsSet(LS, JSON.stringify(items))}
   function find(id){for(var i=0;i<items.length;i++)if(items[i].id===id)return items[i];return null}
+
+  /* ---- notifications store ---- */
+  var NOTES_LS="celarchive.readnotes.v1";
+  function loadNotes(){try{var a=JSON.parse(lsGet(NOTES_LS)||"[]");return Array.isArray(a)?a:[]}catch(e){return []}}
+  function saveNotes(a){lsSet(NOTES_LS, JSON.stringify(a.slice(0,60)))}
+
+  /* ---- AniList (manga / manhwa / manhua / light novels live under type MANGA) ---- */
+  var PUB_STATUS={
+    RELEASING:{l:"Ongoing",c:"#2f9e44"},
+    FINISHED:{l:"Ended",c:"#1c7ed6"},
+    NOT_YET_RELEASED:{l:"Not yet released",c:"#868e96"},
+    CANCELLED:{l:"Cancelled",c:"#e03131"},
+    HIATUS:{l:"On hiatus",c:"#f08c00"}
+  };
+  function alTitleOf(m){return (m&&m.title&&(m.title.english||m.title.romaji||m.title.native))||""}
+  function typeFromAL(m){
+    if(m.format==="NOVEL")return "ln";
+    var c=m.countryOfOrigin;
+    if(c==="KR")return "manhwa"; if(c==="CN")return "manhua"; return "manga";
+  }
+  function alAuthorOf(m){
+    var edges=(m.staff&&m.staff.edges)||[];
+    var story=edges.filter(function(e){return /story|author|original creator|art/i.test(e.role||"")});
+    var pick=(story.length?story:edges).slice(0,2).map(function(e){return e.node&&e.node.name&&e.node.name.full}).filter(Boolean);
+    return pick.join(", ");
+  }
+  function alTotalOf(m){return typeFromAL(m)==="ln"?(m.volumes||null):(m.chapters||null)}
+  function alSearch(query){
+    var gql="query($q:String){Page(perPage:10){media(search:$q,type:MANGA,sort:SEARCH_MATCH){id title{english romaji native} coverImage{large} chapters volumes status format countryOfOrigin genres siteUrl staff(perPage:6){edges{role node{name{full}}}}}}}";
+    return fetch("https://graphql.anilist.co",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({query:gql,variables:{q:query}})})
+      .then(function(r){if(!r.ok)throw new Error("anilist "+r.status);return r.json()})
+      .then(function(j){return (j.data&&j.data.Page&&j.data.Page.media)||[]});
+  }
+  function alByIds(ids){
+    var gql="query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:MANGA){id title{english romaji} chapters volumes status format countryOfOrigin}}}";
+    return fetch("https://graphql.anilist.co",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({query:gql,variables:{ids:ids}})})
+      .then(function(r){if(!r.ok)throw new Error("anilist "+r.status);return r.json()})
+      .then(function(j){return (j.data&&j.data.Page&&j.data.Page.media)||[]});
+  }
+  function fmtAgoG(ts){if(!ts)return "";var s=Math.round((Date.now()-ts)/1000);if(s<60)return "just now";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<24)return h+"h ago";return Math.round(h/24)+"d ago";}
+
+  /* ---- notifications feed ---- */
+  function noteText(n){
+    if(n.kind==="chapters")return '📖 <b>'+esc(n.title)+'</b> — '+(n.unit==="vol"?"new volume":"new chapters")+': '+n.from+' → '+n.to;
+    if(n.kind==="ended")return '🏁 <b>'+esc(n.title)+'</b> has officially ended';
+    if(n.kind==="cancelled")return '🚫 <b>'+esc(n.title)+'</b> was cancelled';
+    if(n.kind==="hiatus")return '⏸️ <b>'+esc(n.title)+'</b> went on hiatus';
+    return esc(n.title||"");
+  }
+  function notesPanel(){
+    var notes=loadNotes(); var unread=notes.filter(function(n){return !n.read});
+    if(!unread.length)return "";
+    return '<div class="rd-notes"><div class="rd-noteshd"><span class="rd-notesttl">🔔 Updates <b>'+unread.length+'</b></span><span class="sp"></span><button type="button" class="rd-link" data-notes-read>Mark all read</button><button type="button" class="rd-link" data-notes-clear>Clear</button></div>'+
+      unread.slice(0,12).map(function(n){return '<div class="rd-noterow"'+(n.rid?' data-noteopen="'+esc(n.rid)+'"':'')+'><span class="rd-notemsg">'+noteText(n)+'</span><span class="rd-noteat">'+fmtAgoG(n.at)+'</span></div>'}).join("")+
+      '</div>';
+  }
+
+  /* ---- sync: refresh tracked titles from AniList, diff, write notifications ---- */
+  var syncing=false;
+  function syncAL(force){
+    if(syncing)return Promise.resolve();
+    var withId=items.filter(function(x){return x.alId});
+    if(!withId.length)return Promise.resolve();
+    var last=+(lsGet("celarchive.readsyncAt")||0);
+    if(!force && last && (Date.now()-last)<6*3600*1000)return Promise.resolve();
+    syncing=true;
+    var ids=withId.map(function(x){return x.alId}), chunks=[];
+    for(var i=0;i<ids.length;i+=50)chunks.push(ids.slice(i,i+50));
+    return Promise.all(chunks.map(function(c){return alByIds(c).catch(function(){return []})})).then(function(parts){
+      var byId={}; parts.forEach(function(arr){arr.forEach(function(m){byId[m.id]=m})});
+      var notes=loadNotes(), changed=false;
+      withId.forEach(function(x){
+        var m=byId[x.alId]; if(!m)return;
+        var ln=x.type==="ln", newTot=ln?(m.volumes||null):(m.chapters||null), prev=(x.alChapters!=null?x.alChapters:null);
+        if(newTot!=null && prev!=null && newTot>prev){
+          notes.unshift({id:newId(),kind:"chapters",title:x.title,from:prev,to:newTot,unit:ln?"vol":"ch",at:Date.now(),read:false,rid:x.id});
+          x.total=newTot; changed=true;
+        } else if(newTot!=null && (x.total==null)){ x.total=newTot; changed=true; }
+        if(newTot!=null)x.alChapters=newTot;
+        if(m.status && m.status!==x.alStatus){
+          if(m.status==="FINISHED")notes.unshift({id:newId(),kind:"ended",title:x.title,at:Date.now(),read:false,rid:x.id});
+          else if(m.status==="CANCELLED")notes.unshift({id:newId(),kind:"cancelled",title:x.title,at:Date.now(),read:false,rid:x.id});
+          else if(m.status==="HIATUS")notes.unshift({id:newId(),kind:"hiatus",title:x.title,at:Date.now(),read:false,rid:x.id});
+          x.alStatus=m.status; changed=true;
+        }
+        x.alSyncAt=Date.now();
+      });
+      saveNotes(notes); lsSet("celarchive.readsyncAt",String(Date.now()));
+      save(); syncing=false; if(page)render();
+      return changed;
+    }).catch(function(){syncing=false;});
+  }
 
   function grad(seed){var s=String(seed||""),h=0,i;for(i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;var a=h%360,b=(a+38)%360;return "linear-gradient(150deg,hsl("+a+" 42% 32%),hsl("+b+" 52% 46%))"}
   function ini(n){return esc((String(n||"?").trim().split(/\s+/).map(function(w){return w[0]}).join("")||"?").slice(0,2)).toUpperCase()}
@@ -3717,6 +3809,17 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-phead .sp{flex:1}"+
       ".rd-add{background:var(--accent);color:var(--accent-ink);border:none;border-radius:999px;font-family:inherit;font-weight:800;font-size:13.5px;padding:9px 18px;cursor:pointer}"+
       ".rd-add:hover{filter:brightness(1.06)}"+
+      ".rd-notes{background:color-mix(in srgb,var(--accent) 10%,var(--surface));border:1px solid var(--accent);border-radius:14px;padding:10px 14px;margin:14px 0 4px}"+
+      ".rd-noteshd{display:flex;align-items:center;gap:8px;margin-bottom:4px}"+
+      ".rd-notesttl{font-weight:800;font-size:13px;color:var(--ink)}"+
+      ".rd-notesttl b{background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:1px 7px;font-size:11px;margin-left:3px}"+
+      ".rd-noterow{display:flex;align-items:center;gap:10px;padding:5px 0;border-top:1px solid color-mix(in srgb,var(--accent) 22%,transparent);font-size:13px}"+
+      ".rd-noterow[data-noteopen]{cursor:pointer}"+
+      ".rd-noterow[data-noteopen]:hover .rd-notemsg{text-decoration:underline}"+
+      ".rd-notemsg{flex:1;color:var(--ink)}.rd-notemsg b{font-weight:700}"+
+      ".rd-noteat{color:var(--muted);font-size:11.5px;flex:0 0 auto}"+
+      ".rd-syncbar{display:flex;align-items:center;gap:12px;margin:10px 0 0}"+
+      ".rd-synced{font-size:12px;color:var(--muted)}"+
       ".rd-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}"+
       ".rd-stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}"+
       ".rd-stat .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}"+
@@ -3726,6 +3829,10 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-chips{display:flex;gap:6px;flex-wrap:wrap}"+
       ".rd-chip{background:var(--surface);border:1px solid var(--line);color:var(--muted);font-family:inherit;font-weight:700;font-size:12.5px;border-radius:999px;padding:7px 14px;cursor:pointer}"+
       ".rd-chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}"+
+      ".rd-coll{margin:2px 0 10px}"+
+      ".rd-ct{font-weight:800;opacity:.75;margin-left:3px;font-variant-numeric:tabular-nums}"+
+      ".rd-chlbl{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);align-self:center;margin-right:2px}"+
+      ".rd-favchip[aria-pressed=true]{background:#ff6b9d;border-color:#ff6b9d;color:#fff}"+
       ".rd-sel{background:var(--surface);border:1px solid var(--line);color:var(--ink);font-family:inherit;font-size:13px;border-radius:999px;padding:8px 13px;cursor:pointer}"+
       ".rd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}"+
       ".rd-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:transform .12s,box-shadow .12s;text-align:left;font-family:inherit;color:inherit;padding:0}"+
@@ -3734,7 +3841,10 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-cover .rd-ini{font-family:var(--display,inherit);font-size:34px;opacity:.9;text-shadow:0 2px 10px rgba(0,0,0,.3)}"+
       ".rd-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}"+
       ".rd-badge{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.55);color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:3px 8px;border-radius:999px;backdrop-filter:blur(3px)}"+
-      ".rd-score{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);color:#ffd36b;font-size:12px;font-weight:800;padding:3px 8px;border-radius:999px;backdrop-filter:blur(3px)}"+
+      ".rd-fav{position:absolute;top:6px;right:6px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1;border-radius:999px;background:rgba(0,0,0,.45);color:#fff;cursor:pointer;backdrop-filter:blur(3px);transition:transform .12s,color .12s}"+
+      ".rd-fav:hover{transform:scale(1.12)}"+
+      ".rd-fav.on{color:#ff6b9d}"+
+      ".rd-score{position:absolute;bottom:8px;right:8px;background:rgba(0,0,0,.55);color:#ffd36b;font-size:12px;font-weight:800;padding:3px 8px;border-radius:999px;backdrop-filter:blur(3px)}"+
       ".rd-pill{position:absolute;bottom:8px;left:8px;font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px;color:#fff}"+
       ".rd-s-reading{background:#2f9e44}.rd-s-completed{background:#1c7ed6}.rd-s-on_hold{background:#f08c00}.rd-s-dropped{background:#e03131}.rd-s-plan{background:#6741d9}"+
       ".rd-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px}"+
@@ -3742,7 +3852,8 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-meta{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}"+
       ".rd-prog{height:5px;border-radius:999px;background:var(--surface-2,rgba(127,127,127,.18));overflow:hidden;margin-top:3px}"+
       ".rd-prog b{display:block;height:100%;background:var(--accent)}"+
-      ".rd-note{font-size:11.5px;color:var(--muted);margin-top:2px}"+
+      ".rd-note{font-size:11.5px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:5px}"+
+      ".rd-dot{width:7px;height:7px;border-radius:999px;display:inline-block;flex:0 0 auto}"+
       ".rd-empty{background:var(--surface);border:1px dashed var(--line);border-radius:16px;padding:40px 24px;text-align:center;color:var(--muted)}"+
       ".rd-empty h3{margin:0 0 6px;color:var(--ink);font-family:var(--display,inherit)}"+
       ".rd-scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:28px 16px;overflow:auto;z-index:9000}"+
@@ -3754,11 +3865,28 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-field label{display:block;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}"+
       ".rd-field input,.rd-field select,.rd-field textarea{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:inherit;font-size:14px;color:var(--ink)}"+
       ".rd-field textarea{min-height:70px;resize:vertical;font-family:inherit}"+
+      ".rd-alsearch{position:relative}"+
+      ".rd-alsearch input{border-color:var(--accent)}"+
+      ".rd-allbl{font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);opacity:.85}"+
+      ".rd-alres{position:absolute;left:0;right:0;top:100%;z-index:30;margin-top:4px;background:var(--bg,var(--surface));border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.4);max-height:320px;overflow:auto}"+
+      ".rd-alrow{display:flex;gap:10px;align-items:center;width:100%;background:transparent;border:none;border-bottom:1px solid var(--line);padding:8px 10px;cursor:pointer;text-align:left;font-family:inherit;color:inherit}"+
+      ".rd-alrow:last-child{border-bottom:none}"+
+      ".rd-alrow:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}"+
+      ".rd-alrow img,.rd-alph{width:38px;height:54px;object-fit:cover;border-radius:6px;flex:0 0 auto;background:var(--surface-2,rgba(127,127,127,.2))}"+
+      ".rd-alinfo{display:flex;flex-direction:column;gap:2px;min-width:0}"+
+      ".rd-aln{font-weight:700;font-size:13.5px;line-height:1.2;color:var(--ink)}"+
+      ".rd-alsub{font-size:12px;color:var(--muted)}"+
+      ".rd-alempty{padding:12px 14px;font-size:13px;color:var(--muted)}"+
+      ".rd-albanner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:13px;font-size:12.5px}"+
+      ".rd-pstat{color:#fff;font-weight:800;font-size:11px;letter-spacing:.04em;padding:3px 10px;border-radius:999px}"+
+      ".rd-binfo{color:var(--muted)}"+
       ".rd-row{display:flex;gap:10px}.rd-row>.rd-field{flex:1}"+
       ".rd-sticky textarea{background:#fff8c8;color:#3a3208;border-color:#e6d98a;font-family:var(--mono,ui-monospace,monospace);line-height:1.5}"+
       ".rd-mact{display:flex;align-items:center;gap:10px;margin-top:6px}"+
       ".rd-mact .sp{flex:1}"+
       ".rd-del{background:transparent;border:1px solid var(--line);color:#e03131;border-radius:10px;padding:9px 14px;font-family:inherit;font-weight:700;cursor:pointer}"+
+      ".rd-favtog{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:10px;padding:9px 14px;font-family:inherit;font-weight:700;cursor:pointer}"+
+      ".rd-favtog.on{background:#ff6b9d;border-color:#ff6b9d;color:#fff}"+
       ".rd-save{background:var(--accent);color:var(--accent-ink);border:none;border-radius:10px;padding:10px 20px;font-family:inherit;font-weight:800;cursor:pointer}"+
       ".rd-link{background:transparent;border:none;color:var(--muted);font-family:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:4px}"+
       "@media(max-width:560px){.rd-stats{grid-template-columns:repeat(2,1fr)}}";
@@ -3769,7 +3897,8 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
   function visible(){
     var list = items.slice();
     if(filterType!=="all") list=list.filter(function(x){return x.type===filterType});
-    if(filterStatus!=="all") list=list.filter(function(x){return x.status===filterStatus});
+    if(filterColl==="fav") list=list.filter(function(x){return !!x.fav});
+    else if(filterColl!=="all") list=list.filter(function(x){return x.status===filterColl});
     if(q){var qq=q.toLowerCase();list=list.filter(function(x){return (x.title||"").toLowerCase().indexOf(qq)>=0 || (x.author||"").toLowerCase().indexOf(qq)>=0});}
     list.sort(function(a,b){
       if(sort==="title")return String(a.title).localeCompare(String(b.title));
@@ -3789,6 +3918,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
         (x.cover?'<img src="'+esc(x.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'')+
         '<span class="rd-ini">'+ini(x.title)+'</span>'+
         '<span class="rd-badge">'+esc(TYPE_LABEL[x.type]||x.type)+'</span>'+
+        '<span class="rd-fav'+(x.fav?" on":"")+'" data-fav="'+esc(x.id)+'" role="button" tabindex="0" title="'+(x.fav?"Remove from favorites":"Add to favorites")+'" aria-label="Favorite">'+(x.fav?"♥":"♡")+'</span>'+
         (x.score?'<span class="rd-score">★ '+esc(x.score)+'</span>':'')+
         '<span class="rd-pill rd-s-'+esc(x.status)+'">'+esc(STATUS_LABEL[x.status]||x.status)+'</span>'+
       '</div>'+
@@ -3796,6 +3926,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
         '<div class="rd-title">'+esc(x.title||"Untitled")+'</div>'+
         '<div class="rd-meta">'+chText+(x.author?' · '+esc(x.author):'')+'</div>'+
         ((x.total||x.status==="completed")?'<div class="rd-prog"><b style="width:'+pct+'%"></b></div>':'')+
+        (x.alStatus&&PUB_STATUS[x.alStatus]?'<div class="rd-note"><span class="rd-dot" style="background:'+PUB_STATUS[x.alStatus].c+'"></span>'+esc(PUB_STATUS[x.alStatus].l)+'</div>':'')+
         (x.review?'<div class="rd-note">📝 has a note</div>':'')+
       '</div></button>';
   }
@@ -3808,9 +3939,14 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     var chaps = items.reduce(function(a,x){return a+(x.type!=="ln"?(x.chapters||0):0)},0);
     var list = visible();
 
+    var trackable = items.filter(function(x){return x.alId}).length;
+    var lastSync = +(lsGet("celarchive.readsyncAt")||0);
+    var syncLine = trackable ? '<button type="button" class="rd-link" data-sync>↻ Check for updates</button>'+(lastSync?'<span class="rd-synced">last checked '+fmtAgoG(lastSync)+'</span>':'') : '';
     var head =
       '<div class="rd-phead"><div><h2>Reading</h2><div class="sub">manga · manhwa · manhua — your own shelf, separate from Watching</div></div>'+
       '<span class="sp"></span><button type="button" class="rd-add" data-add>+ Add title</button></div>'+
+      notesPanel()+
+      (syncLine?'<div class="rd-syncbar">'+syncLine+'</div>':'')+
       '<div class="rd-stats">'+
         '<div class="rd-stat"><span class="k">Titles</span><span class="v">'+items.length+'</span></div>'+
         '<div class="rd-stat"><span class="k">Reading</span><span class="v">'+reading+'</span></div>'+
@@ -3818,12 +3954,18 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
         '<div class="rd-stat"><span class="k">Chapters read</span><span class="v">'+chaps.toLocaleString()+'</span></div>'+
       '</div>';
 
-    var typeChips='<div class="rd-chips"><button type="button" class="rd-chip" data-type="all" aria-pressed="'+(filterType==="all")+'">All</button>'+
+    /* collection row — All / Favorites / each status, with counts (the "library" bar) */
+    var favN = items.filter(function(x){return !!x.fav}).length;
+    function collChip(key,label,n,extra){return '<button type="button" class="rd-chip'+(extra||"")+'" data-coll="'+key+'" aria-pressed="'+(filterColl===key)+'">'+esc(label)+(n!=null?' <b class="rd-ct">'+n+'</b>':'')+'</button>';}
+    var collChips='<div class="rd-chips rd-coll">'+
+      collChip("all","All",items.length)+
+      collChip("fav","♥ Favorites",favN," rd-favchip")+
+      STATUS.map(function(s){return collChip(s[0],s[1],items.filter(function(x){return x.status===s[0]}).length)}).join("")+
+      '</div>';
+    var typeChips='<div class="rd-chips"><span class="rd-chlbl">Type</span><button type="button" class="rd-chip" data-type="all" aria-pressed="'+(filterType==="all")+'">All</button>'+
       TYPES.map(function(t){return '<button type="button" class="rd-chip" data-type="'+t[0]+'" aria-pressed="'+(filterType===t[0])+'">'+esc(t[1])+'</button>'}).join("")+'</div>';
-    var statusSel='<select class="rd-sel" data-status><option value="all"'+(filterStatus==="all"?" selected":"")+'>All statuses</option>'+
-      STATUS.map(function(s){return '<option value="'+s[0]+'"'+(filterStatus===s[0]?" selected":"")+'>'+esc(s[1])+'</option>'}).join("")+'</select>';
     var sortSel='<select class="rd-sel" data-sort>'+SORTS.map(function(s){return '<option value="'+s[0]+'"'+(sort===s[0]?" selected":"")+'>'+esc(s[1])+'</option>'}).join("")+'</select>';
-    var ctrls='<div class="rd-ctrls"><input class="rd-search" type="search" placeholder="Search title or author…" data-search value="'+esc(q)+'">'+typeChips+statusSel+sortSel+'</div>';
+    var ctrls='<div class="rd-ctrls"><input class="rd-search" type="search" placeholder="Search title or author…" data-search value="'+esc(q)+'">'+sortSel+'</div>'+collChips+typeChips;
 
     var body;
     if(!items.length){
@@ -3848,7 +3990,8 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     function opt(list,val){return list.map(function(e){return '<option value="'+e[0]+'"'+(val===e[0]?" selected":"")+'>'+esc(e[1])+'</option>'}).join("")}
     scrim.innerHTML='<div class="rd-modal" role="dialog" aria-modal="true">'+
       '<div class="rd-mh"><h2>'+(isNew?"Add title":"Edit title")+'</h2><button type="button" class="rd-x" aria-label="Close">×</button></div>'+
-      '<div class="rd-field"><label>Title</label><input id="rd-title" value="'+esc(d.title||"")+'" placeholder="e.g. Solo Leveling"></div>'+
+      '<div class="rd-field rd-alsearch"><label>Title <span class="rd-allbl">· type to search AniList &amp; autofill</span></label><input id="rd-title" autocomplete="off" value="'+esc(d.title||"")+'" placeholder="Start typing a title…"><div id="rd-alres" class="rd-alres" hidden></div></div>'+
+      '<div id="rd-albanner" class="rd-albanner" hidden></div>'+
       '<div class="rd-row">'+
         '<div class="rd-field"><label>Type</label><select id="rd-type">'+opt(TYPES.map(function(t){return [t[0],t[2]?t[1]+" ("+t[2]+")":t[1]]}),d.type)+'</select></div>'+
         '<div class="rd-field"><label>Status</label><select id="rd-status">'+opt(STATUS,d.status)+'</select></div>'+
@@ -3864,13 +4007,71 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       '</div>'+
       '<div class="rd-field"><label>Cover image URL (optional)</label><input id="rd-cover" value="'+esc(d.cover||"")+'" placeholder="https://…"></div>'+
       '<div class="rd-field rd-sticky"><label>Review / hot take (optional)</label><textarea id="rd-review" placeholder="What did you think?">'+esc(d.review||"")+'</textarea></div>'+
-      '<div class="rd-mact">'+(isNew?'':'<button type="button" class="rd-del">Delete</button>')+'<span class="sp"></span><button type="button" class="rd-save">'+(isNew?"Add":"Save")+'</button></div>'+
+      '<div class="rd-mact"><button type="button" class="rd-favtog'+(d.fav?" on":"")+'" id="rd-favbtn" aria-pressed="'+(!!d.fav)+'">'+(d.fav?"♥ Favorited":"♡ Favorite")+'</button>'+(isNew?'':'<button type="button" class="rd-del">Delete</button>')+'<span class="sp"></span><button type="button" class="rd-save">'+(isNew?"Add":"Save")+'</button></div>'+
     '</div>';
     document.body.appendChild(scrim);
     var titleInput=scrim.querySelector("#rd-title"); if(titleInput) titleInput.focus();
     var typeSel=scrim.querySelector("#rd-type");
     function syncUnit(){var ln=typeSel.value==="ln";scrim.querySelector("#rd-lch").textContent=ln?"Volumes read":"Chapters read";scrim.querySelector("#rd-ltot").textContent=ln?"Total volumes":"Total chapters";}
     typeSel.addEventListener("change",syncUnit);
+
+    /* ---- AniList status banner (Ongoing / Ended report) ---- */
+    var banner=scrim.querySelector("#rd-albanner");
+    function fmtAgo(ts){if(!ts)return "";var s=Math.round((Date.now()-ts)/1000);if(s<60)return "just now";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<24)return h+"h ago";return Math.round(h/24)+"d ago";}
+    function renderBanner(){
+      if(!d.alId||!d.alStatus){banner.hidden=true;return;}
+      var ps=PUB_STATUS[d.alStatus]||{l:d.alStatus,c:"#868e96"};
+      var tot=d.alChapters!=null?(d.alChapters+(d.type==="ln"?" volumes":" chapters")):"count unknown";
+      banner.hidden=false;
+      banner.innerHTML='<span class="rd-pstat" style="background:'+ps.c+'">'+esc(ps.l)+'</span>'+
+        '<span class="rd-binfo">'+esc(tot)+(d.alSyncAt?' · checked '+fmtAgo(d.alSyncAt):'')+'</span>'+
+        '<span class="sp"></span>'+
+        (d.siteUrl?'<a class="rd-link" href="'+esc(d.siteUrl)+'" target="_blank" rel="noopener">AniList ↗</a>':'')+
+        '<button type="button" class="rd-link" id="rd-refresh">↻ Refresh</button>';
+    }
+    renderBanner();
+
+    /* ---- AniList search, folded into the Title field ---- */
+    var alInput=titleInput, alRes=scrim.querySelector("#rd-alres"), alTimer=null, alSeq=0;
+    function applyAL(m){
+      var ty=typeFromAL(m);
+      titleInput.value=alTitleOf(m);
+      typeSel.value=ty; syncUnit();
+      var tot=alTotalOf(m); if(tot) scrim.querySelector("#rd-total").value=tot;
+      var au=alAuthorOf(m); if(au) scrim.querySelector("#rd-author").value=au;
+      if(m.genres&&m.genres.length) scrim.querySelector("#rd-genres").value=m.genres.slice(0,5).join(", ");
+      if(m.coverImage&&m.coverImage.large) scrim.querySelector("#rd-cover").value=m.coverImage.large;
+      d.alId=m.id; d.alStatus=m.status||null; d.alChapters=tot; d.siteUrl=m.siteUrl||""; d.alSyncAt=Date.now();
+      alRes.hidden=true; alRes.innerHTML="";
+      renderBanner();
+    }
+    function renderResults(list){
+      if(!list.length){alRes.hidden=false;alRes.innerHTML='<div class="rd-alempty">No matches on AniList.</div>';return;}
+      alRes.hidden=false;
+      alRes.innerHTML=list.map(function(m,i){
+        var ps=PUB_STATUS[m.status]||{l:m.status||"",c:"#868e96"};
+        var sub=[TYPE_LABEL[typeFromAL(m)],alTotalOf(m)?alTotalOf(m)+(typeFromAL(m)==="ln"?" vol":" ch"):null,ps.l].filter(Boolean).join(" · ");
+        return '<button type="button" class="rd-alrow" data-ali="'+i+'">'+
+          (m.coverImage&&m.coverImage.large?'<img src="'+esc(m.coverImage.large)+'" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">':'<span class="rd-alph"></span>')+
+          '<span class="rd-alinfo"><span class="rd-aln">'+esc(alTitleOf(m))+'</span><span class="rd-alsub">'+esc(sub)+'</span></span></button>';
+      }).join("");
+      alRes._list=list;
+    }
+    alInput.addEventListener("input",function(){
+      var qv=alInput.value.trim();
+      clearTimeout(alTimer);
+      if(qv.length<2){alRes.hidden=true;alRes.innerHTML="";return;}
+      alRes.hidden=false;alRes.innerHTML='<div class="rd-alempty">Searching…</div>';
+      var mySeq=++alSeq;
+      alTimer=setTimeout(function(){
+        alSearch(qv).then(function(list){if(mySeq!==alSeq)return;renderResults(list);})
+          .catch(function(){if(mySeq!==alSeq)return;alRes.hidden=false;alRes.innerHTML='<div class="rd-alempty">Couldn\'t reach AniList. Check your connection and try again.</div>';});
+      },350);
+    });
+    alRes.addEventListener("click",function(e){
+      var row=e.target.closest("[data-ali]"); if(!row)return;
+      var m=alRes._list&&alRes._list[+row.getAttribute("data-ali")]; if(m)applyAL(m);
+    });
     function close(){scrim.remove();document.removeEventListener("keydown",onKey)}
     function onKey(e){if(e.key==="Escape")close()}
     document.addEventListener("keydown",onKey);
@@ -3888,12 +4089,26 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       d.genres=scrim.querySelector("#rd-genres").value.trim();
       d.cover=scrim.querySelector("#rd-cover").value.trim();
       d.review=scrim.querySelector("#rd-review").value.trim();
+      d.fav=scrim.querySelector("#rd-favbtn").getAttribute("aria-pressed")==="true";
       d.updatedAt=Date.now();
       if(isNew){d.createdAt=Date.now();items.push(d)}
       save();close();render();
     }
     scrim.addEventListener("click",function(e){
       if(e.target===scrim||e.target.closest(".rd-x")){close();return}
+      var fb=e.target.closest(".rd-favtog");
+      if(fb){var on=fb.getAttribute("aria-pressed")!=="true";fb.setAttribute("aria-pressed",on);fb.classList.toggle("on",on);fb.textContent=on?"♥ Favorited":"♡ Favorite";return}
+      if(e.target.closest("#rd-refresh")){
+        var rb=e.target.closest("#rd-refresh"); if(!d.alId)return;
+        rb.textContent="↻ …";
+        alByIds([d.alId]).then(function(res){
+          var m=res&&res[0]; if(!m){rb.textContent="↻ Refresh";return;}
+          d.alStatus=m.status||d.alStatus; var tot=alTotalOf(m); if(tot!=null)d.alChapters=tot;
+          d.alSyncAt=Date.now(); renderBanner();
+        }).catch(function(){rb.textContent="↻ Refresh";});
+        return;
+      }
+      if(e.target.closest("a.rd-link"))return; /* let AniList link open */
       if(e.target.closest(".rd-save")){doSave();return}
       if(e.target.closest(".rd-del")){
         if(confirm("Delete \""+(d.title||"this title")+"\" from your reading shelf?")){
@@ -3938,16 +4153,27 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       if(e.target.closest("[data-add]")){openSheet(null);return}
       if(e.target.closest("[data-export]")){doExport();return}
       if(e.target.closest("[data-import]")){doImport();return}
+      if(e.target.closest("[data-sync]")){var sb=e.target.closest("[data-sync]");sb.textContent="↻ Checking…";syncAL(true).then(function(c){if(c===false||c===undefined){sb.textContent="↻ Check for updates";}});return}
+      if(e.target.closest("[data-notes-read]")){var ns=loadNotes();ns.forEach(function(n){n.read=true});saveNotes(ns);render();return}
+      if(e.target.closest("[data-notes-clear]")){saveNotes([]);render();return}
+      var nr=e.target.closest("[data-noteopen]");
+      if(nr){var nit=find(nr.getAttribute("data-noteopen"));if(nit)openSheet(nit);return}
+      var favEl=e.target.closest("[data-fav]");
+      if(favEl){var fit=find(favEl.getAttribute("data-fav"));if(fit){fit.fav=!fit.fav;fit.updatedAt=Date.now();save();render();}return}
+      var coll=e.target.closest("[data-coll]");
+      if(coll){filterColl=coll.getAttribute("data-coll");render();return}
       var chip=e.target.closest("[data-type]");
       if(chip){filterType=chip.getAttribute("data-type");render();return}
       var cardEl=e.target.closest(".rd-card");
       if(cardEl){var it=find(cardEl.getAttribute("data-id"));if(it)openSheet(it);return}
     });
+    page.addEventListener("keydown",function(e){
+      if((e.key==="Enter"||e.key===" ")&&e.target.closest("[data-fav]")){e.preventDefault();var fit=find(e.target.closest("[data-fav]").getAttribute("data-fav"));if(fit){fit.fav=!fit.fav;fit.updatedAt=Date.now();save();render();}}
+    });
     page.addEventListener("input",function(e){
       if(e.target.closest("[data-search]")){q=e.target.value;renderGridOnly();}
     });
     page.addEventListener("change",function(e){
-      if(e.target.closest("[data-status]")){filterStatus=e.target.value;render();return}
       if(e.target.closest("[data-sort]")){sort=e.target.value;lsSet("celarchive.readsort",sort);render();return}
     });
   }
@@ -3963,7 +4189,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     grid.outerHTML = html;
   }
 
-  function build(){ styleEl(); bind(); render(); }
+  function build(){ styleEl(); bind(); render(); try{syncAL(false)}catch(e){} }
 
   function mount(tries){
     tries=tries||0;
