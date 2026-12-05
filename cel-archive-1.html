@@ -3692,6 +3692,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
   var STATUS_LABEL={}; STATUS.forEach(function(s){STATUS_LABEL[s[0]]=s[1]});
   var SORTS=[["updated","Recently updated"],["title","Title A–Z"],["score","Your score"],["chapters","Chapters read"]];
   var GENRES=["Action","Adventure","Comedy","Drama","Fantasy","Romance","Sci-Fi","Slice of Life","Mystery","Horror","Thriller","Psychological","Supernatural","Sports","Mecha","Historical","Martial Arts","Military","School","Isekai","Seinen","Shounen","Shoujo","Josei","Harem","Ecchi","Yuri","Yaoi (BL)","Gore","Cultivation","Wuxia","Xianxia","Regression","System","Villainess"];
+  var SCORE_LABEL={10:"Masterpiece",9:"Great",8:"Very good",7:"Good",6:"Fine",5:"Average",4:"Bad",3:"Very bad",2:"Horrible",1:"Appalling"};
 
   /* normalize stored genres (older entries saved a comma string) to an array */
   function genreArr(g){return Array.isArray(g)?g.slice():(typeof g==="string"&&g.trim()?g.split(/\s*,\s*/).filter(Boolean):[])}
@@ -3734,7 +3735,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
   }
   function alTotalOf(m){return typeFromAL(m)==="ln"?(m.volumes||m.chapters||null):(m.chapters||m.volumes||null)}
   function alSearch(query){
-    var gql="query($q:String){Page(perPage:10){media(search:$q,type:MANGA,sort:SEARCH_MATCH){id title{english romaji native} coverImage{large} chapters volumes status format countryOfOrigin genres siteUrl staff(perPage:6){edges{role node{name{full}}}}}}}";
+    var gql="query($q:String){Page(perPage:10){media(search:$q,type:MANGA,sort:SEARCH_MATCH){id title{english romaji native} coverImage{large} chapters volumes status format countryOfOrigin genres siteUrl averageScore staff(perPage:6){edges{role node{name{full}}}}}}}";
     return fetch("https://graphql.anilist.co",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({query:gql,variables:{q:query}})})
       .then(function(r){if(!r.ok)throw new Error("anilist "+r.status);return r.json()})
       .then(function(j){return (j.data&&j.data.Page&&j.data.Page.media)||[]});
@@ -3886,6 +3887,16 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}"+
       ".rd-stat .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}"+
       ".rd-stat .v{font-family:var(--display,inherit);font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}"+
+      ".rd-rail{display:flex;align-items:center;gap:6px;overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px;margin:14px 0 10px;scrollbar-width:none;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}"+
+      ".rd-rail::-webkit-scrollbar{display:none}"+
+      ".rd-railSec{display:flex;align-items:center;gap:6px;flex:0 0 auto}"+
+      ".rd-railSec+.rd-railSec{border-left:1px solid var(--line);padding-left:8px}"+
+      ".rd-railLbl{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:800;white-space:nowrap;padding:0 2px}"+
+      ".rd-railItem{display:flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-family:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;cursor:pointer}"+
+      ".rd-railItem[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}"+
+      ".rd-rn{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}"+
+      ".rd-railItem[aria-pressed=true] .rd-rn{color:var(--accent-ink)}"+
+      ".rd-rdot{width:7px;height:7px;border-radius:999px;flex:0 0 auto}"+
       ".rd-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 16px}"+
       ".rd-search{flex:1;min-width:150px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:9px 15px;font-family:inherit;font-size:14px;color:var(--ink)}"+
       ".rd-chips{display:flex;gap:6px;flex-wrap:wrap}"+
@@ -3927,13 +3938,27 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-field label{display:block;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}"+
       ".rd-field input,.rd-field select,.rd-field textarea{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:inherit;font-size:14px;color:var(--ink)}"+
       ".rd-field textarea{min-height:70px;resize:vertical;font-family:inherit}"+
-      ".rd-step{display:flex;align-items:stretch;gap:0}"+
-      ".rd-step input{flex:1;width:100%;border-radius:0;text-align:center;border-left:none;border-right:none;min-width:0;padding-left:2px;padding-right:2px;font-size:15px}"+
+      ".rd-step{display:flex;align-items:stretch}"+
+      ".rd-step input{flex:1;width:100%;border-radius:0;text-align:center;border-left:none;border-right:none;min-width:0;padding:12px 2px;font-size:20px;font-variant-numeric:tabular-nums}"+
       ".rd-step input::-webkit-outer-spin-button,.rd-step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}"+
       ".rd-step input[type=number]{-moz-appearance:textfield;appearance:textfield}"+
-      ".rd-stepb{flex:0 0 auto;width:30px;padding:0;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:17px;line-height:1;font-family:inherit;cursor:pointer;user-select:none}"+
+      ".rd-stepb{flex:0 0 auto;width:42px;padding:0;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:22px;line-height:1;font-family:inherit;cursor:pointer;user-select:none}"+
       ".rd-stepb:first-child{border-radius:10px 0 0 10px}.rd-stepb:last-child{border-radius:0 10px 10px 0}"+
       ".rd-stepb:active{background:var(--accent);color:var(--accent-ink)}"+
+      ".rd-scorepick{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}"+
+      ".rd-scorepick button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:9px 0;font-family:var(--mono,inherit);font-weight:600;font-size:14px;cursor:pointer}"+
+      ".rd-scorepick button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}"+
+      ".rd-scorehint{font-size:12.5px;color:var(--muted);min-height:1.2em;margin-top:6px}"+
+      ".rd-ecomm{display:flex;align-items:center;gap:10px;margin-top:9px;background:var(--surface-2,rgba(127,127,127,.12));border:1px solid var(--line);border-radius:11px;padding:9px 11px}"+
+      ".rd-ecomm[hidden]{display:none}"+
+      ".rd-ecomm.up{border-color:#2f9e4488}.rd-ecomm.down{border-color:#e0313188}"+
+      ".rd-ecomm .cn{font-family:var(--mono,inherit);font-weight:800;font-size:16px;color:#1c7ed6;flex:none;text-align:center;line-height:1}"+
+      ".rd-ecomm .cn small{display:block;font-size:8px;color:var(--muted);font-weight:700;letter-spacing:.04em;margin-top:2px}"+
+      ".rd-ecomm .ct{font-size:12.5px;color:var(--muted);line-height:1.35}.rd-ecomm .ct b{color:var(--ink)}"+
+      ".rd-ecomm .cp{margin-left:auto;flex:none;font-weight:800;font-size:12px;border-radius:999px;padding:4px 10px;border:1px solid var(--line)}"+
+      ".rd-ecomm.up .cp{color:#2f9e44;border-color:#2f9e4488;background:#2f9e4420}"+
+      ".rd-ecomm.down .cp{color:#e03131;border-color:#e0313188;background:#e0313120}"+
+      ".rd-ecomm.even .cp{color:var(--muted)}"+
       ".rd-gpick{display:flex;flex-wrap:wrap;gap:6px}"+
       ".rd-gpick button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:5px 11px;font-size:12.5px;font-family:inherit;cursor:pointer}"+
       ".rd-gpick button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}"+
@@ -4004,8 +4029,8 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     var chText = x.chapters ? (unit+" "+x.chapters+(x.total?" / "+x.total:"")) : (x.total?("0 / "+x.total):"—");
     return '<button type="button" class="rd-card" data-id="'+esc(x.id)+'">'+
       '<div class="rd-cover" style="background:'+grad(x.title)+'">'+
-        (x.cover?'<img src="'+esc(x.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'')+
-        '<span class="rd-ini">'+ini(x.title)+'</span>'+
+        (x.cover?'<img src="'+esc(x.cover)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove();var s=this.parentNode.querySelector(\'.rd-ini\');if(s)s.style.display=\'flex\'">':'')+
+        '<span class="rd-ini"'+(x.cover?' style="display:none"':'')+'>'+ini(x.title)+'</span>'+
         '<span class="rd-badge">'+esc(TYPE_LABEL[x.type]||x.type)+'</span>'+
         '<span class="rd-fav'+(x.fav?" on":"")+'" data-fav="'+esc(x.id)+'" role="button" tabindex="0" title="'+(x.fav?"Remove from favorites":"Add to favorites")+'" aria-label="Favorite">'+(x.fav?"♥":"♡")+'</span>'+
         (x.score?'<span class="rd-score">★ '+esc(x.score)+'</span>':'')+
@@ -4043,18 +4068,23 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
         '<div class="rd-stat"><span class="k">Chapters read</span><span class="v">'+chaps.toLocaleString()+'</span></div>'+
       '</div>';
 
-    /* collection row — All / Favorites / each status, with counts (the "library" bar) */
+    /* one horizontal library bar with labelled sections (like the Watching tab) */
     var favN = items.filter(function(x){return !!x.fav}).length;
-    function collChip(key,label,n,extra){return '<button type="button" class="rd-chip'+(extra||"")+'" data-coll="'+key+'" aria-pressed="'+(filterColl===key)+'">'+esc(label)+(n!=null?' <b class="rd-ct">'+n+'</b>':'')+'</button>';}
-    var collChips='<div class="rd-chips rd-coll">'+
-      collChip("all","All",items.length)+
-      collChip("fav","♥ Favorites",favN," rd-favchip")+
-      STATUS.map(function(s){return collChip(s[0],s[1],items.filter(function(x){return x.status===s[0]}).length)}).join("")+
+    var STATUS_DOT={reading:"#2f9e44",caught_up:"#0c8599",completed:"#1c7ed6",on_hold:"#f08c00",dropped:"#e03131",plan:"#6741d9"};
+    function railItem(axis,val,label,n,pressed,dot){return '<button type="button" class="rd-railItem" data-rail="'+axis+":"+val+'" aria-pressed="'+pressed+'">'+(dot?'<span class="rd-rdot" style="background:'+dot+'"></span>':"")+'<span class="rd-rlabel">'+esc(label)+'</span>'+(n!=null?'<span class="rd-rn">'+n+'</span>':"")+'</button>';}
+    function railSec(label,body){return '<div class="rd-railSec">'+(label?'<div class="rd-railLbl">'+esc(label)+'</div>':"")+body+'</div>';}
+    var rail='<div class="rd-rail">'+
+      railSec("Library",
+        railItem("coll","all","All",items.length,filterColl==="all")+
+        railItem("coll","fav","♥ Favorites",favN,filterColl==="fav"))+
+      railSec("By status",
+        STATUS.map(function(s){return railItem("coll",s[0],s[1],items.filter(function(x){return x.status===s[0]}).length,filterColl===s[0],STATUS_DOT[s[0]])}).join(""))+
+      railSec("By type",
+        railItem("type","all","All",null,filterType==="all")+
+        TYPES.map(function(t){return railItem("type",t[0],t[1],null,filterType===t[0])}).join(""))+
       '</div>';
-    var typeChips='<div class="rd-chips"><span class="rd-chlbl">Type</span><button type="button" class="rd-chip" data-type="all" aria-pressed="'+(filterType==="all")+'">All</button>'+
-      TYPES.map(function(t){return '<button type="button" class="rd-chip" data-type="'+t[0]+'" aria-pressed="'+(filterType===t[0])+'">'+esc(t[1])+'</button>'}).join("")+'</div>';
     var sortSel='<select class="rd-sel" data-sort>'+SORTS.map(function(s){return '<option value="'+s[0]+'"'+(sort===s[0]?" selected":"")+'>'+esc(s[1])+'</option>'}).join("")+'</select>';
-    var ctrls='<div class="rd-ctrls"><input class="rd-search" type="search" placeholder="Search title or author…" data-search value="'+esc(q)+'">'+sortSel+'</div>'+collChips+typeChips;
+    var ctrls=rail+'<div class="rd-ctrls"><input class="rd-search" type="search" placeholder="Search title or author…" data-search value="'+esc(q)+'">'+sortSel+'</div>';
 
     var body;
     if(!items.length){
@@ -4089,7 +4119,11 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       '<div class="rd-row">'+
         '<div class="rd-field"><label id="rd-lch">'+(d.type==="ln"?"Volumes read":"Chapters read")+'</label><div class="rd-step"><button type="button" class="rd-stepb" data-step="rd-ch:-1" aria-label="minus">−</button><input id="rd-ch" type="number" min="0" inputmode="numeric" value="'+(d.chapters!=null?d.chapters:"")+'" placeholder="0"><button type="button" class="rd-stepb" data-step="rd-ch:1" aria-label="plus">+</button></div></div>'+
         '<div class="rd-field"><label id="rd-ltot">'+(d.type==="ln"?"Total volumes":"Total chapters")+'</label><div class="rd-step"><button type="button" class="rd-stepb" data-step="rd-total:-1" aria-label="minus">−</button><input id="rd-total" type="number" min="0" inputmode="numeric" value="'+(d.total!=null?d.total:"")+'" placeholder="optional"><button type="button" class="rd-stepb" data-step="rd-total:1" aria-label="plus">+</button></div></div>'+
-        '<div class="rd-field"><label>Your score</label><select id="rd-score"><option value="">—</option>'+[10,9,8,7,6,5,4,3,2,1].map(function(n){return '<option value="'+n+'"'+(Number(d.score)===n?" selected":"")+'>'+n+'</option>'}).join("")+'</select></div>'+
+      '</div>'+
+      '<div class="rd-field"><label>Your score</label>'+
+        '<div class="rd-scorepick" id="rd-scorepick">'+[1,2,3,4,5,6,7,8,9,10].map(function(n){return '<button type="button" data-s="'+n+'" aria-pressed="'+(Number(d.score)===n)+'">'+n+'</button>'}).join("")+'</div>'+
+        '<div class="rd-scorehint" id="rd-scorehint"></div>'+
+        '<div class="rd-ecomm" id="rd-ecomm" hidden></div>'+
       '</div>'+
       '<div class="rd-field"><label>Author (optional)</label><input id="rd-author" value="'+esc(d.author||"")+'" placeholder="writer / artist"></div>'+
       '<div class="rd-field"><label>Genres (optional)</label><div class="rd-gpick" id="rd-gpick"></div>'+
@@ -4116,6 +4150,27 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     function addCustomGenre(){var inp=scrim.querySelector("#rd-gcustom"),v=inp.value.trim();if(!v)return;if(gsel.map(function(x){return x.toLowerCase()}).indexOf(v.toLowerCase())<0)gsel.push(v);inp.value="";drawG()}
     scrim.querySelector("#rd-gaddbtn").addEventListener("click",addCustomGenre);
     scrim.querySelector("#rd-gcustom").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();addCustomGenre()}});
+
+    /* ---- score picker (1–10 buttons, like the Watching editor) + fan-score compare ---- */
+    var score=(d.score!=null?Number(d.score):null);
+    var scorePick=scrim.querySelector("#rd-scorepick"), scoreHint=scrim.querySelector("#rd-scorehint"), ecomm=scrim.querySelector("#rd-ecomm");
+    function drawComm(){
+      if(d.alScore==null){ecomm.hidden=true;ecomm.innerHTML="";return;}
+      ecomm.hidden=false;
+      if(score==null){ecomm.className="rd-ecomm even";ecomm.innerHTML='<span class="cn">'+d.alScore.toFixed(1)+'<small>FANS</small></span><span class="ct">AniList community score. Give it your score to compare.</span>';return;}
+      var dd=score-d.alScore, even=Math.abs(dd)<0.25, cls=even?"even":(dd>0?"up":"down");
+      var pill=even?"≈ even":(dd>0?"🔼 +"+dd.toFixed(1):"🔽 "+dd.toFixed(1));
+      var txt=even?"Right where the crowd landed.":(dd>0?"You rated it <b>above</b> the fans.":"You rated it <b>below</b> the fans.");
+      ecomm.className="rd-ecomm "+cls;
+      ecomm.innerHTML='<span class="cn">'+d.alScore.toFixed(1)+'<small>FANS</small></span><span class="ct">'+txt+'</span><span class="cp">'+pill+'</span>';
+    }
+    function drawScore(){
+      scorePick.querySelectorAll("button").forEach(function(btn){btn.setAttribute("aria-pressed",String(Number(btn.getAttribute("data-s"))===score))});
+      scoreHint.textContent=score?(score+" · "+SCORE_LABEL[score]+" — tap again to clear"):"Not scored yet";
+      drawComm();
+    }
+    drawScore();
+    scorePick.addEventListener("click",function(e){var bt=e.target.closest("[data-s]");if(!bt)return;var s=Number(bt.getAttribute("data-s"));score=(score===s?null:s);drawScore();});
 
     /* ---- AniList status banner (Ongoing / Ended report) ---- */
     var banner=scrim.querySelector("#rd-albanner");
@@ -4160,6 +4215,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       if(m.genres&&m.genres.length){gsel=m.genres.slice(0,6);drawG();}
       if(m.coverImage&&m.coverImage.large){poster=m.coverImage.large;drawPoster();}
       d.alId=m.id; d.alStatus=m.status||null; d.alChapters=tot; d.siteUrl=m.siteUrl||""; d.alSyncAt=Date.now();
+      d.alScore=(m.averageScore!=null?m.averageScore/10:null); drawScore();
       d.curVolumes=null; d.curChapters=null; d.mdId=null;
       alRes.hidden=true; alRes.innerHTML=""; pres.hidden=true; pres.innerHTML="";
       renderBanner();
@@ -4231,7 +4287,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       d.status=scrim.querySelector("#rd-status").value;
       d.chapters=numOrNull(scrim.querySelector("#rd-ch").value);
       d.total=numOrNull(scrim.querySelector("#rd-total").value);
-      var sv=scrim.querySelector("#rd-score").value; d.score=sv?Number(sv):null;
+      d.score=score;
       d.author=scrim.querySelector("#rd-author").value.trim();
       d.genres=gsel.slice();
       d.cover=poster;
@@ -4307,10 +4363,8 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       if(nr){var nit=find(nr.getAttribute("data-noteopen"));if(nit)openSheet(nit);return}
       var favEl=e.target.closest("[data-fav]");
       if(favEl){var fit=find(favEl.getAttribute("data-fav"));if(fit){fit.fav=!fit.fav;fit.updatedAt=Date.now();save();render();}return}
-      var coll=e.target.closest("[data-coll]");
-      if(coll){filterColl=coll.getAttribute("data-coll");render();return}
-      var chip=e.target.closest("[data-type]");
-      if(chip){filterType=chip.getAttribute("data-type");render();return}
+      var railBtn=e.target.closest("[data-rail]");
+      if(railBtn){var pr=railBtn.getAttribute("data-rail").split(":");if(pr[0]==="coll")filterColl=pr[1];else filterType=pr[1];render();return}
       var cardEl=e.target.closest(".rd-card");
       if(cardEl){var it=find(cardEl.getAttribute("data-id"));if(it)openSheet(it);return}
     });
