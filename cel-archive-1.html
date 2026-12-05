@@ -3747,6 +3747,38 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
   }
   function fmtAgoG(ts){if(!ts)return "";var s=Math.round((Date.now()-ts)/1000);if(s<60)return "just now";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<24)return h+"h ago";return Math.round(h/24)+"d ago";}
 
+  /* ---- MangaDex: how many chapters/volumes are ACTUALLY out right now
+         (AniList only stores the final count, so ongoing titles come back blank).
+         Only covers manga / manhwa / manhua — MangaDex has no light novels. ---- */
+  function mdFind(title, alId){
+    var url="https://api.mangadex.org/manga?limit=5&order[relevance]=desc&title="+encodeURIComponent(title);
+    return fetch(url,{headers:{"Accept":"application/json"}})
+      .then(function(r){if(!r.ok)throw new Error("md "+r.status);return r.json()})
+      .then(function(j){
+        var data=(j&&j.data)||[]; if(!data.length)return null;
+        var pick=null;
+        if(alId){var want=String(alId);pick=data.filter(function(m){return m.attributes&&m.attributes.links&&String(m.attributes.links.al)===want})[0];}
+        return pick||data[0];
+      });
+  }
+  function mdAggregate(id){
+    return fetch("https://api.mangadex.org/manga/"+id+"/aggregate?translatedLanguage[]=en",{headers:{"Accept":"application/json"}})
+      .then(function(r){if(!r.ok)throw new Error("md agg "+r.status);return r.json()})
+      .then(function(j){
+        var vols=(j&&j.volumes)||{}, volNums=[], chNums=[];
+        Object.keys(vols).forEach(function(vk){
+          if(vk!=="none"&&!isNaN(+vk))volNums.push(+vk);
+          var chs=(vols[vk]&&vols[vk].chapters)||{};
+          Object.keys(chs).forEach(function(ck){if(!isNaN(+ck))chNums.push(+ck);});
+        });
+        return {volumes:volNums.length?Math.max.apply(null,volNums):null, chapters:chNums.length?Math.max.apply(null,chNums):null};
+      });
+  }
+  /* returns {id, volumes, chapters} of what's currently released, or null */
+  function mdCurrent(title, alId){
+    return mdFind(title, alId).then(function(m){ if(!m)return null; return mdAggregate(m.id).then(function(a){return {id:m.id, volumes:a.volumes, chapters:a.chapters};}); });
+  }
+
   /* ---- notifications feed ---- */
   function noteText(n){
     if(n.kind==="chapters")return '📖 <b>'+esc(n.title)+'</b> — '+(n.unit==="vol"?"new volume":"new chapters")+': '+n.from+' → '+n.to;
@@ -3774,29 +3806,54 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     syncing=true;
     var ids=withId.map(function(x){return x.alId}), chunks=[];
     for(var i=0;i<ids.length;i+=50)chunks.push(ids.slice(i,i+50));
+    var notes=loadNotes();
+    /* bump a title's count and log it, flipping Caught up → On hold on new releases */
+    function bump(x,newTot,unit){
+      var prev=(x.cBase!=null?x.cBase:null);
+      if(newTot!=null && prev!=null && newTot>prev){
+        notes.unshift({id:newId(),kind:"chapters",title:x.title,from:prev,to:newTot,unit:unit,at:Date.now(),read:false,rid:x.id});
+        x.total=newTot; if(x.status==="caught_up")x.status="on_hold";
+      } else if(newTot!=null && x.total==null){ x.total=newTot; }
+    }
     return Promise.all(chunks.map(function(c){return alByIds(c).catch(function(){return []})})).then(function(parts){
       var byId={}; parts.forEach(function(arr){arr.forEach(function(m){byId[m.id]=m})});
-      var notes=loadNotes(), changed=false;
       withId.forEach(function(x){
         var m=byId[x.alId]; if(!m)return;
-        var ln=x.type==="ln", newTot=ln?(m.volumes||null):(m.chapters||null), prev=(x.alChapters!=null?x.alChapters:null);
-        if(newTot!=null && prev!=null && newTot>prev){
-          notes.unshift({id:newId(),kind:"chapters",title:x.title,from:prev,to:newTot,unit:ln?"vol":"ch",at:Date.now(),read:false,rid:x.id});
-          x.total=newTot; changed=true;
-          if(x.status==="caught_up")x.status="on_hold"; /* new chapters out → no longer caught up */
-        } else if(newTot!=null && (x.total==null)){ x.total=newTot; changed=true; }
-        if(newTot!=null)x.alChapters=newTot;
+        /* status changes (ended / cancelled / hiatus) always come from AniList */
         if(m.status && m.status!==x.alStatus){
           if(m.status==="FINISHED")notes.unshift({id:newId(),kind:"ended",title:x.title,at:Date.now(),read:false,rid:x.id});
           else if(m.status==="CANCELLED")notes.unshift({id:newId(),kind:"cancelled",title:x.title,at:Date.now(),read:false,rid:x.id});
           else if(m.status==="HIATUS")notes.unshift({id:newId(),kind:"hiatus",title:x.title,at:Date.now(),read:false,rid:x.id});
-          x.alStatus=m.status; changed=true;
+          x.alStatus=m.status;
+        }
+        /* for titles NOT tracked on MangaDex, use AniList's count (final count) */
+        if(!x.mdId){
+          var ln=x.type==="ln", newTot=ln?(m.volumes||null):(m.chapters||null);
+          x.cBase=(x.alChapters!=null?x.alChapters:null);
+          bump(x,newTot,ln?"vol":"ch");
+          if(newTot!=null)x.alChapters=newTot;
+          delete x.cBase;
         }
         x.alSyncAt=Date.now();
       });
-      saveNotes(notes); lsSet("celarchive.readsyncAt",String(Date.now()));
-      save(); syncing=false; if(page)render();
-      return changed;
+      /* MangaDex pass: real "currently out" counts, one title at a time (rate-limit friendly) */
+      var mdItems=items.filter(function(x){return x.mdId});
+      function mdPass(i){
+        if(i>=mdItems.length)return Promise.resolve();
+        var x=mdItems[i];
+        return mdAggregate(x.mdId).then(function(a){
+          x.cBase=(x.curChapters!=null?x.curChapters:null);
+          bump(x,a.chapters,"ch");
+          if(a.chapters!=null)x.curChapters=a.chapters;
+          if(a.volumes!=null)x.curVolumes=a.volumes;
+          delete x.cBase; x.alSyncAt=Date.now();
+        }).catch(function(){}).then(function(){return new Promise(function(r){setTimeout(function(){r(mdPass(i+1))},220)})});
+      }
+      return mdPass(0).then(function(){
+        saveNotes(notes); lsSet("celarchive.readsyncAt",String(Date.now()));
+        save(); syncing=false; if(page)render();
+        return true;
+      });
     }).catch(function(){syncing=false;});
   }
 
@@ -3870,6 +3927,13 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-field label{display:block;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}"+
       ".rd-field input,.rd-field select,.rd-field textarea{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:inherit;font-size:14px;color:var(--ink)}"+
       ".rd-field textarea{min-height:70px;resize:vertical;font-family:inherit}"+
+      ".rd-step{display:flex;align-items:stretch;gap:0}"+
+      ".rd-step input{flex:1;width:100%;border-radius:0;text-align:center;border-left:none;border-right:none;min-width:0;padding-left:2px;padding-right:2px;font-size:15px}"+
+      ".rd-step input::-webkit-outer-spin-button,.rd-step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}"+
+      ".rd-step input[type=number]{-moz-appearance:textfield;appearance:textfield}"+
+      ".rd-stepb{flex:0 0 auto;width:30px;padding:0;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:17px;line-height:1;font-family:inherit;cursor:pointer;user-select:none}"+
+      ".rd-stepb:first-child{border-radius:10px 0 0 10px}.rd-stepb:last-child{border-radius:0 10px 10px 0}"+
+      ".rd-stepb:active{background:var(--accent);color:var(--accent-ink)}"+
       ".rd-gpick{display:flex;flex-wrap:wrap;gap:6px}"+
       ".rd-gpick button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:5px 11px;font-size:12.5px;font-family:inherit;cursor:pointer}"+
       ".rd-gpick button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}"+
@@ -3888,6 +3952,20 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       ".rd-aln{font-weight:700;font-size:13.5px;line-height:1.2;color:var(--ink)}"+
       ".rd-alsub{font-size:12px;color:var(--muted)}"+
       ".rd-alempty{padding:12px 14px;font-size:13px;color:var(--muted)}"+
+      ".rd-pedit{display:flex;gap:12px;align-items:flex-start}"+
+      ".rd-pbox{width:84px;aspect-ratio:2/3;border-radius:8px;background:var(--surface-2,rgba(127,127,127,.18));flex:0 0 auto;overflow:hidden;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center}"+
+      ".rd-pbox img{width:100%;height:100%;object-fit:cover}"+
+      ".rd-pph{font-size:11px;color:var(--muted);text-align:center;padding:4px}"+
+      ".rd-pctl{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}"+
+      ".rd-pbtns{display:flex;flex-wrap:wrap;gap:6px}"+
+      ".rd-pfind{background:var(--accent);color:var(--accent-ink);border:none;border-radius:999px;font-family:inherit;font-weight:800;font-size:12.5px;padding:7px 14px;cursor:pointer}"+
+      ".rd-premove{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:999px;font-family:inherit;font-weight:700;font-size:12.5px;padding:7px 14px;cursor:pointer}"+
+      ".rd-phelp{font-size:11.5px;color:var(--muted)}"+
+      ".rd-pres{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px;margin-top:10px;grid-column:1/-1}"+
+      ".rd-pres button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:4px;display:flex;flex-direction:column;gap:3px;text-align:left;font-size:11px;line-height:1.2;color:var(--ink);cursor:pointer;font-family:inherit}"+
+      ".rd-pres button img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:5px}"+
+      ".rd-pres button small{color:var(--muted);font-size:10px}"+
+      ".rd-pres button:hover{border-color:var(--accent)}"+
       ".rd-albanner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:13px;font-size:12.5px}"+
       ".rd-pstat{color:#fff;font-weight:800;font-size:11px;letter-spacing:.04em;padding:3px 10px;border-radius:999px}"+
       ".rd-binfo{color:var(--muted)}"+
@@ -4003,19 +4081,19 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       '<div class="rd-mh"><h2>'+(isNew?"Add title":"Edit title")+'</h2><button type="button" class="rd-x" aria-label="Close">×</button></div>'+
       '<div class="rd-field rd-alsearch"><label>Title <span class="rd-allbl">· type to search AniList &amp; autofill</span></label><input id="rd-title" autocomplete="off" value="'+esc(d.title||"")+'" placeholder="Start typing a title…"><div id="rd-alres" class="rd-alres" hidden></div></div>'+
       '<div id="rd-albanner" class="rd-albanner" hidden></div>'+
+      '<div class="rd-field"><label>Poster</label><div class="rd-pedit"><div class="rd-pbox" id="rd-pbox"></div><div class="rd-pctl"><div class="rd-pbtns"><button type="button" class="rd-pfind" id="rd-pfind">Find poster</button><button type="button" class="rd-premove" id="rd-premove" hidden>Remove</button></div><span class="rd-phelp" id="rd-pmsg">Posters come from AniList — tap a result to autofill everything.</span></div></div><div class="rd-pres" id="rd-pres" hidden></div></div>'+
       '<div class="rd-row">'+
         '<div class="rd-field"><label>Type</label><select id="rd-type">'+opt(TYPES.map(function(t){return [t[0],t[2]?t[1]+" ("+t[2]+")":t[1]]}),d.type)+'</select></div>'+
         '<div class="rd-field"><label>Status</label><select id="rd-status">'+opt(STATUS,d.status)+'</select></div>'+
       '</div>'+
       '<div class="rd-row">'+
-        '<div class="rd-field"><label id="rd-lch">'+(d.type==="ln"?"Volumes read":"Chapters read")+'</label><input id="rd-ch" type="number" min="0" inputmode="numeric" value="'+(d.chapters!=null?d.chapters:"")+'" placeholder="0"></div>'+
-        '<div class="rd-field"><label id="rd-ltot">'+(d.type==="ln"?"Total volumes":"Total chapters")+'</label><input id="rd-total" type="number" min="0" inputmode="numeric" value="'+(d.total!=null?d.total:"")+'" placeholder="optional"></div>'+
+        '<div class="rd-field"><label id="rd-lch">'+(d.type==="ln"?"Volumes read":"Chapters read")+'</label><div class="rd-step"><button type="button" class="rd-stepb" data-step="rd-ch:-1" aria-label="minus">−</button><input id="rd-ch" type="number" min="0" inputmode="numeric" value="'+(d.chapters!=null?d.chapters:"")+'" placeholder="0"><button type="button" class="rd-stepb" data-step="rd-ch:1" aria-label="plus">+</button></div></div>'+
+        '<div class="rd-field"><label id="rd-ltot">'+(d.type==="ln"?"Total volumes":"Total chapters")+'</label><div class="rd-step"><button type="button" class="rd-stepb" data-step="rd-total:-1" aria-label="minus">−</button><input id="rd-total" type="number" min="0" inputmode="numeric" value="'+(d.total!=null?d.total:"")+'" placeholder="optional"><button type="button" class="rd-stepb" data-step="rd-total:1" aria-label="plus">+</button></div></div>'+
         '<div class="rd-field"><label>Your score</label><select id="rd-score"><option value="">—</option>'+[10,9,8,7,6,5,4,3,2,1].map(function(n){return '<option value="'+n+'"'+(Number(d.score)===n?" selected":"")+'>'+n+'</option>'}).join("")+'</select></div>'+
       '</div>'+
       '<div class="rd-field"><label>Author (optional)</label><input id="rd-author" value="'+esc(d.author||"")+'" placeholder="writer / artist"></div>'+
       '<div class="rd-field"><label>Genres (optional)</label><div class="rd-gpick" id="rd-gpick"></div>'+
         '<div class="rd-gadd"><input id="rd-gcustom" placeholder="Add another genre"><button type="button" class="rd-gaddbtn" id="rd-gaddbtn">Add</button></div></div>'+
-      '<div class="rd-field"><label>Cover image URL (optional)</label><input id="rd-cover" value="'+esc(d.cover||"")+'" placeholder="https://…"></div>'+
       '<div class="rd-field rd-sticky"><label>Review / hot take (optional)</label><textarea id="rd-review" placeholder="What did you think?">'+esc(d.review||"")+'</textarea></div>'+
       '<div class="rd-mact"><button type="button" class="rd-favtog'+(d.fav?" on":"")+'" id="rd-favbtn" aria-pressed="'+(!!d.fav)+'">'+(d.fav?"♥ Favorited":"♡ Favorite")+'</button>'+(isNew?'':'<button type="button" class="rd-del">Delete</button>')+'<span class="sp"></span><button type="button" class="rd-save">'+(isNew?"Add":"Save")+'</button></div>'+
     '</div>';
@@ -4045,17 +4123,33 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     function renderBanner(){
       if(!d.alId||!d.alStatus){banner.hidden=true;return;}
       var ps=PUB_STATUS[d.alStatus]||{l:d.alStatus,c:"#868e96"};
-      var tot=d.alChapters!=null?(d.alChapters+(d.type==="ln"?" volumes":" chapters")):"count unknown";
+      /* prefer the live "currently out" count from MangaDex; fall back to AniList's final count */
+      var out=null;
+      if(d.curVolumes!=null||d.curChapters!=null){
+        out=[d.curVolumes!=null?d.curVolumes+" vol":null, d.curChapters!=null?"ch "+d.curChapters:null].filter(Boolean).join(" · ")+" out so far";
+      } else if(d.alChapters!=null){
+        out=d.alChapters+(d.type==="ln"?" volumes":" chapters");
+      } else { out="count unknown"; }
       banner.hidden=false;
       banner.innerHTML='<span class="rd-pstat" style="background:'+ps.c+'">'+esc(ps.l)+'</span>'+
-        '<span class="rd-binfo">'+esc(tot)+(d.alSyncAt?' · checked '+fmtAgo(d.alSyncAt):'')+'</span>'+
+        '<span class="rd-binfo">'+esc(out)+(d.alSyncAt?' · checked '+fmtAgo(d.alSyncAt):'')+'</span>'+
         '<span class="sp"></span>'+
         (d.siteUrl?'<a class="rd-link" href="'+esc(d.siteUrl)+'" target="_blank" rel="noopener">AniList ↗</a>':'')+
         '<button type="button" class="rd-link" id="rd-refresh">↻ Refresh</button>';
     }
     renderBanner();
 
-    /* ---- AniList search, folded into the Title field ---- */
+    /* ---- poster ---- */
+    var poster=d.cover||"";
+    var pbox=scrim.querySelector("#rd-pbox"), premove=scrim.querySelector("#rd-premove"), pmsg=scrim.querySelector("#rd-pmsg"), pres=scrim.querySelector("#rd-pres");
+    function drawPoster(){
+      pbox.innerHTML=poster?'<img src="'+esc(poster)+'" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML=\'<span class=\\\'rd-pph\\\'>No poster</span>\'">':'<span class="rd-pph">No poster</span>';
+      premove.hidden=!poster;
+    }
+    drawPoster();
+    premove.addEventListener("click",function(){poster="";drawPoster();pmsg.textContent="Poster removed. Save to keep the change.";});
+
+    /* ---- AniList search, folded into the Title field + the Find poster button ---- */
     var alInput=titleInput, alRes=scrim.querySelector("#rd-alres"), alTimer=null, alSeq=0;
     function applyAL(m){
       var ty=typeFromAL(m);
@@ -4064,37 +4158,66 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       var tot=alTotalOf(m); if(tot) scrim.querySelector("#rd-total").value=tot;
       var au=alAuthorOf(m); if(au) scrim.querySelector("#rd-author").value=au;
       if(m.genres&&m.genres.length){gsel=m.genres.slice(0,6);drawG();}
-      if(m.coverImage&&m.coverImage.large) scrim.querySelector("#rd-cover").value=m.coverImage.large;
+      if(m.coverImage&&m.coverImage.large){poster=m.coverImage.large;drawPoster();}
       d.alId=m.id; d.alStatus=m.status||null; d.alChapters=tot; d.siteUrl=m.siteUrl||""; d.alSyncAt=Date.now();
-      alRes.hidden=true; alRes.innerHTML="";
+      d.curVolumes=null; d.curChapters=null; d.mdId=null;
+      alRes.hidden=true; alRes.innerHTML=""; pres.hidden=true; pres.innerHTML="";
       renderBanner();
+      if(ty!=="ln"){
+        /* manga / manhwa / manhua → ask MangaDex how many are actually out right now */
+        pmsg.textContent="Filled in from AniList. Checking MangaDex for how many are out now…";
+        mdCurrent(alTitleOf(m), m.id).then(function(cur){
+          if(!cur){pmsg.textContent="Filled in from AniList. MangaDex has no current-release data for this one — set the count yourself.";return;}
+          d.mdId=cur.id; d.curVolumes=cur.volumes; d.curChapters=cur.chapters;
+          if(cur.chapters!=null){scrim.querySelector("#rd-total").value=cur.chapters;}
+          renderBanner();
+          var outTxt=[cur.volumes!=null?cur.volumes+" volumes":null, cur.chapters!=null?"chapter "+cur.chapters:null].filter(Boolean).join(" · ");
+          pmsg.textContent=outTxt?("Currently out (MangaDex): "+outTxt+". Total set to the latest chapter."):"Filled in from AniList. MangaDex had no release list yet — set the count yourself.";
+        }).catch(function(){pmsg.textContent="Filled in from AniList. Couldn't reach MangaDex for the current count — set it yourself.";});
+      } else {
+        pmsg.textContent="Filled in from AniList. Light novels have no live volume source, so set how many are out with the +/− buttons.";
+      }
     }
-    function renderResults(list){
-      if(!list.length){alRes.hidden=false;alRes.innerHTML='<div class="rd-alempty">No matches on AniList.</div>';return;}
-      alRes.hidden=false;
-      alRes.innerHTML=list.map(function(m,i){
-        var ps=PUB_STATUS[m.status]||{l:m.status||"",c:"#868e96"};
-        var sub=[TYPE_LABEL[typeFromAL(m)],alTotalOf(m)?alTotalOf(m)+(typeFromAL(m)==="ln"?" vol":" ch"):null,ps.l].filter(Boolean).join(" · ");
-        return '<button type="button" class="rd-alrow" data-ali="'+i+'">'+
-          (m.coverImage&&m.coverImage.large?'<img src="'+esc(m.coverImage.large)+'" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">':'<span class="rd-alph"></span>')+
-          '<span class="rd-alinfo"><span class="rd-aln">'+esc(alTitleOf(m))+'</span><span class="rd-alsub">'+esc(sub)+'</span></span></button>';
-      }).join("");
-      alRes._list=list;
+    function rowHTML(m,i){
+      var ps=PUB_STATUS[m.status]||{l:m.status||"",c:"#868e96"};
+      var sub=[TYPE_LABEL[typeFromAL(m)],alTotalOf(m)?alTotalOf(m)+(typeFromAL(m)==="ln"?" vol":" ch"):null,ps.l].filter(Boolean).join(" · ");
+      return '<button type="button" class="rd-alrow" data-ali="'+i+'">'+
+        (m.coverImage&&m.coverImage.large?'<img src="'+esc(m.coverImage.large)+'" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">':'<span class="rd-alph"></span>')+
+        '<span class="rd-alinfo"><span class="rd-aln">'+esc(alTitleOf(m))+'</span><span class="rd-alsub">'+esc(sub)+'</span></span></button>';
     }
+    function posterHTML(m,i){
+      var sub=[TYPE_LABEL[typeFromAL(m)],(PUB_STATUS[m.status]||{}).l].filter(Boolean).join(" · ");
+      return '<button type="button" data-ali="'+i+'">'+
+        (m.coverImage&&m.coverImage.large?'<img src="'+esc(m.coverImage.large)+'" alt="" referrerpolicy="no-referrer">':'')+
+        '<span class="rd-aln">'+esc(alTitleOf(m))+'</span><small>'+esc(sub)+'</small></button>';
+    }
+    function showResults(target,list,asPoster){
+      if(!list.length){target.hidden=false;target.innerHTML='<div class="rd-alempty">No matches on AniList.</div>';return;}
+      target.hidden=false;
+      target.innerHTML=list.map(function(m,i){return asPoster?posterHTML(m,i):rowHTML(m,i)}).join("");
+      target._list=list;
+    }
+    function resClick(e){var row=e.target.closest("[data-ali]");if(!row)return;var cont=e.currentTarget;var m=cont._list&&cont._list[+row.getAttribute("data-ali")];if(m)applyAL(m);}
+    alRes.addEventListener("click",resClick);
+    pres.addEventListener("click",resClick);
     alInput.addEventListener("input",function(){
       var qv=alInput.value.trim();
-      clearTimeout(alTimer);
+      clearTimeout(alTimer); pres.hidden=true;
       if(qv.length<2){alRes.hidden=true;alRes.innerHTML="";return;}
       alRes.hidden=false;alRes.innerHTML='<div class="rd-alempty">Searching…</div>';
       var mySeq=++alSeq;
       alTimer=setTimeout(function(){
-        alSearch(qv).then(function(list){if(mySeq!==alSeq)return;renderResults(list);})
+        alSearch(qv).then(function(list){if(mySeq!==alSeq)return;showResults(alRes,list,false);})
           .catch(function(){if(mySeq!==alSeq)return;alRes.hidden=false;alRes.innerHTML='<div class="rd-alempty">Couldn\'t reach AniList. Check your connection and try again.</div>';});
       },350);
     });
-    alRes.addEventListener("click",function(e){
-      var row=e.target.closest("[data-ali]"); if(!row)return;
-      var m=alRes._list&&alRes._list[+row.getAttribute("data-ali")]; if(m)applyAL(m);
+    scrim.querySelector("#rd-pfind").addEventListener("click",function(){
+      var qv=(titleInput.value||"").trim();
+      if(qv.length<2){pmsg.textContent="Type a title first, then tap Find poster.";return;}
+      alRes.hidden=true; pres.hidden=false; pres.innerHTML='<div class="rd-alempty">Searching AniList…</div>';
+      var mySeq=++alSeq;
+      alSearch(qv).then(function(list){if(mySeq!==alSeq)return;showResults(pres,list,true);pmsg.textContent="Tap a cover to use it — it autofills the rest too.";})
+        .catch(function(){if(mySeq!==alSeq)return;pres.hidden=false;pres.innerHTML='<div class="rd-alempty">Couldn\'t reach AniList. Check your connection and try again.</div>';});
     });
     function close(){scrim.remove();document.removeEventListener("keydown",onKey)}
     function onKey(e){if(e.key==="Escape")close()}
@@ -4111,7 +4234,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       var sv=scrim.querySelector("#rd-score").value; d.score=sv?Number(sv):null;
       d.author=scrim.querySelector("#rd-author").value.trim();
       d.genres=gsel.slice();
-      d.cover=scrim.querySelector("#rd-cover").value.trim();
+      d.cover=poster;
       d.review=scrim.querySelector("#rd-review").value.trim();
       d.fav=scrim.querySelector("#rd-favbtn").getAttribute("aria-pressed")==="true";
       d.updatedAt=Date.now();
@@ -4120,16 +4243,16 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     }
     scrim.addEventListener("click",function(e){
       if(e.target===scrim||e.target.closest(".rd-x")){close();return}
+      var sb=e.target.closest("[data-step]");
+      if(sb){var pr=sb.getAttribute("data-step").split(":"),inp=scrim.querySelector("#"+pr[0]),cur=parseInt(inp.value,10);if(isNaN(cur))cur=0;inp.value=Math.max(0,cur+parseInt(pr[1],10));return;}
       var fb=e.target.closest(".rd-favtog");
       if(fb){var on=fb.getAttribute("aria-pressed")!=="true";fb.setAttribute("aria-pressed",on);fb.classList.toggle("on",on);fb.textContent=on?"♥ Favorited":"♡ Favorite";return}
       if(e.target.closest("#rd-refresh")){
         var rb=e.target.closest("#rd-refresh"); if(!d.alId)return;
         rb.textContent="↻ …";
-        alByIds([d.alId]).then(function(res){
-          var m=res&&res[0]; if(!m){rb.textContent="↻ Refresh";return;}
-          d.alStatus=m.status||d.alStatus; var tot=alTotalOf(m); if(tot!=null)d.alChapters=tot;
-          d.alSyncAt=Date.now(); renderBanner();
-        }).catch(function(){rb.textContent="↻ Refresh";});
+        var jobs=[alByIds([d.alId]).then(function(res){var m=res&&res[0];if(m){d.alStatus=m.status||d.alStatus;var tot=alTotalOf(m);if(tot!=null)d.alChapters=tot;}}).catch(function(){})];
+        if(d.type!=="ln"){jobs.push(mdCurrent(scrim.querySelector("#rd-title").value.trim(),d.alId).then(function(cur){if(cur){d.mdId=cur.id;d.curVolumes=cur.volumes;d.curChapters=cur.chapters;if(cur.chapters!=null)scrim.querySelector("#rd-total").value=cur.chapters;}}).catch(function(){}));}
+        Promise.all(jobs).then(function(){d.alSyncAt=Date.now();renderBanner();rb.textContent="↻ Refresh";});
         return;
       }
       if(e.target.closest("a.rd-link"))return; /* let AniList link open */
