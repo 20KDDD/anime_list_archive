@@ -320,6 +320,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .scorepick button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 0;font-family:var(--mono);font-weight:500}
 .scorepick button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .scorehint{font-size:12.5px;color:var(--muted);min-height:1.2em}
+.synbox{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55;color:var(--ink);max-height:150px;overflow:auto;white-space:pre-wrap;-webkit-overflow-scrolling:touch}
 .check{display:inline-flex;align-items:center;gap:8px;font-size:14px}
 .check input{width:18px;height:18px;accent-color:var(--accent)}
 .flagbox{border:1px dashed var(--st-on_hold);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -744,6 +745,8 @@ function fmtDate(t){if(!t)return "";try{return new Date(t).toLocaleDateString(un
 const toInt=v=>{const n=parseInt(v,10);return Number.isFinite(n)?n:null};
 /* scores live on a 1–10 scale; coerce anything else into range (18 -> 10) or null */
 const safeScore=s=>{if(s==null||s==="")return null;const n=Math.round(Number(s));return Number.isFinite(n)&&n>=1?Math.min(10,n):null};
+/* AniList descriptions arrive as HTML — clean to plain text */
+const stripHtmlM=s=>!s?"":String(s).replace(/<br\s*\/?>(\n)?/gi,"\n").replace(/<\/p>/gi,"\n\n").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#0?39;|&apos;|&rsquo;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ").replace(/\n{3,}/g,"\n\n").trim();
 let toastTimer;
 function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,3200)}
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
@@ -1661,6 +1664,7 @@ function openEdit(it){
       <div class="field"><label for="eShelf">Shelf <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— which row in Shelves view (blank = auto by genre). Type a custom bucket like Superhero or Pokémon.</span></label>
         <input type="text" id="eShelf" list="shelfOpts" placeholder="Auto (${esc(mainGenreOf(d))})" value="${esc(d.mainGenre||"")}">
         <datalist id="shelfOpts">${[...new Set([...(d.genres||[]),...shelfNames()])].map(g=>`<option value="${esc(g)}">`).join("")}</datalist></div>
+      <div class="field" id="eSynWrap"${d.synopsis?"":" hidden"}><label>Synopsis <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— from AniList</span></label><div class="synbox" id="eSyn">${esc(d.synopsis||"")}</div></div>
       <div class="field"><label for="eReview">My review / hot take <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— the stuff you have a lot to say about</span></label>
         <div class="stickywrap"><textarea id="eReview" class="sticky" rows="5" placeholder="Pour it out… the hot take, what hit, what didn't, the moment it clicked, who you'd recommend it to.">${esc(d.review||"")}</textarea></div></div>
       <div class="field"><label>How it made you feel <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— tap all that apply</span></label>
@@ -1685,7 +1689,8 @@ function openEdit(it){
       <button class="btn" data-close>Cancel</button>
       <button class="btn primary" id="eSave">${isNew?"Add to library":"Save"}</button>
     </div>`);
-  let poster=d.poster||null,alUrl=d.alUrl||null,alScore=(d.alScore!=null?d.alScore:null);
+  let poster=d.poster||null,alUrl=d.alUrl||null,alScore=(d.alScore!=null?d.alScore:null),synopsis=(d.synopsis||"");
+  const drawSyn=()=>{const w=$("#eSynWrap"),bx=$("#eSyn");if(!w||!bx)return;if(synopsis){bx.textContent=synopsis;w.hidden=false;}else{bx.textContent="";w.hidden=true;}};
   let commName=tvmazeIdFromUrl(d.alUrl)?"TVmaze":(alIdFromUrl(d.alUrl)?"AniList":(d.kind==="cartoon"?"TVmaze":"AniList"));
   const commLine=()=>{const el=$("#eComm");if(!el)return;
     if(alScore==null){el.hidden=true;el.innerHTML="";return;}
@@ -1732,8 +1737,8 @@ function openEdit(it){
         if(j){const rr=(j.imdbRating&&j.imdbRating!=="N/A")?parseFloat(j.imdbRating):null;if(rr!=null&&!isNaN(rr))as10=rr;if(j.imdbID)foundUrl="https://www.imdb.com/title/"+j.imdbID+"/";if(j.Poster&&j.Poster!=="N/A")foundPoster=j.Poster;
           if(j.Genre&&j.Genre!=="N/A"&&myReq===commReq){let added=0;alGenresToApp(j.Genre.split(",").map(s=>s.trim()).filter(g=>g&&!/^(animation|family|short)$/i.test(g))).forEach(g=>{if(!genres.includes(g)){genres.push(g);added++}});if(added&&typeof drawG==="function")drawG();}}
       } else {
-        if(alid){const j=await alQuery(`query($id:Int){Media(id:$id){averageScore siteUrl}}`,{id:alid});const md=j&&j.data&&j.data.Media;if(md){if(md.averageScore!=null)as10=md.averageScore/10;if(md.siteUrl)foundUrl=md.siteUrl;}}
-        else{const list=await alSearchList(titleQ);const m=list&&list[0];if(m){if(m.averageScore!=null)as10=m.averageScore/10;if(m.siteUrl)foundUrl=m.siteUrl;}}
+        if(alid){const j=await alQuery(`query($id:Int){Media(id:$id){averageScore siteUrl description(asHtml:false)}}`,{id:alid});const md=j&&j.data&&j.data.Media;if(md){if(md.averageScore!=null)as10=md.averageScore/10;if(md.siteUrl)foundUrl=md.siteUrl;if(md.description&&!synopsis&&myReq===commReq){synopsis=stripHtmlM(md.description);drawSyn();}}}
+        else{const list=await alSearchList(titleQ);const m=list&&list[0];if(m){if(m.averageScore!=null)as10=m.averageScore/10;if(m.siteUrl)foundUrl=m.siteUrl;if(m.description&&!synopsis&&myReq===commReq){synopsis=stripHtmlM(m.description);drawSyn();}}}
       }
       if(myReq!==commReq)return; /* a newer switch superseded this one */
       if(foundPoster&&!poster){poster=foundPoster;drawP&&drawP();}
@@ -1769,6 +1774,7 @@ function openEdit(it){
     let added=0;alGenresToApp(m.genres).forEach(g=>{if(!genres.includes(g)){genres.push(g);added++}});
     if(added)drawG();
     if(m.averageScore!=null){alScore=Math.round(m.averageScore)/10;commLine();}
+    if(m.description){synopsis=stripHtmlM(m.description);drawSyn();}
     const got=["title","format",yr?"year":null,"genres",dm?"demographic":null,kd?"kind":null].filter(Boolean).join(", ");
     $("#ePMsg").textContent=`Filled in ${got}. Now just set the score, seasons watched and year watched.`;
   };
@@ -1901,7 +1907,7 @@ function openEdit(it){
     const now=Date.now();
     const out={...d,poster:poster||null,alUrl:poster?(alUrl||null):null,posterTried:poster?false:!!d.posterTried,title,altTitle:$("#eAlt").value.trim()||null,kind:$("#eKind").value,sub:($("#eKind").value==="cartoon"?($("#eSub").value||null):null),demo:$("#eDemo").value||null,type,year:toInt($("#eYear").value),
       status,watchedYear:toInt($("#eWatched").value),startDate:$("#eStart").value||null,finishDate:$("#eFinish").value||null,score,genres,
-      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:($("#eNotes")?($("#eNotes").value.trim()||null):(d.notes||null)),review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),mainGenre:($("#eShelf")?($("#eShelf").value.trim()||null):(d.mainGenre||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
+      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:($("#eNotes")?($("#eNotes").value.trim()||null):(d.notes||null)),review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),synopsis:(synopsis||d.synopsis||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),mainGenre:($("#eShelf")?($("#eShelf").value.trim()||null):(d.mainGenre||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
     delete out.epWatched;delete out.epTotal;
     const wasWatched=new Set(seasonsOf(d).filter(x=>x.watched).map(x=>x.n));
     const fin=seasons.map((x,i)=>({x,i,w:status==="completed"?true:!!x.watched})).filter(o=>o.w&&!wasWatched.has(o.i+1)&&!o.x._manual&&o.x.effect==null);
@@ -2536,7 +2542,7 @@ async function alQuery(query,variables){
   }
   throw new Error("anilist");
 }
-async function alSearchList(q){const j=await alQuery(`query($q:String){Page(perPage:8){media(search:$q,type:ANIME,sort:SEARCH_MATCH){id siteUrl seasonYear format genres countryOfOrigin averageScore startDate{year} title{romaji english native} tags{name category} coverImage{large}}}}`,{q});return (j.data&&j.data.Page&&j.data.Page.media)||[]}
+async function alSearchList(q){const j=await alQuery(`query($q:String){Page(perPage:8){media(search:$q,type:ANIME,sort:SEARCH_MATCH){id siteUrl seasonYear format genres countryOfOrigin averageScore description(asHtml:false) startDate{year} title{romaji english native} tags{name category} coverImage{large}}}}`,{q});return (j.data&&j.data.Page&&j.data.Page.media)||[]}
 /* TVmaze — free, no API key, for Western cartoons/animation AniList doesn't list. Returns only shows that have a poster image. */
 async function tvmazeSearchList(q){
   const r=await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
@@ -4114,6 +4120,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     scrim.innerHTML='<div class="rd-modal" role="dialog" aria-modal="true">'+
       '<div class="rd-mh"><h2>'+(isNew?"Add title":"Edit title")+'</h2><button type="button" class="rd-x" aria-label="Close">×</button></div>'+
       '<div class="rd-field rd-alsearch"><label>Title <span class="rd-allbl">· type to search AniList &amp; autofill</span></label><input id="rd-title" autocomplete="off" value="'+esc(d.title||"")+'" placeholder="Start typing a title…"><div id="rd-alres" class="rd-alres" hidden></div></div>'+
+      '<div class="rd-field"><label>Other title <span class="rd-synsrc">· Japanese, Chinese, English…</span></label><input id="rd-otitle" value="'+esc(d.otherTitle||"")+'" placeholder="original / alternate title"></div>'+
       '<div id="rd-albanner" class="rd-albanner" hidden></div>'+
       '<div class="rd-field"><label>Poster</label><div class="rd-pedit"><div class="rd-pbox" id="rd-pbox"></div><div class="rd-pctl"><div class="rd-pbtns"><button type="button" class="rd-pfind" id="rd-pfind">Find poster</button><button type="button" class="rd-premove" id="rd-premove" hidden>Remove</button></div><span class="rd-phelp" id="rd-pmsg">Posters come from AniList — tap a result to autofill everything.</span></div></div><div class="rd-pres" id="rd-pres" hidden></div></div>'+
       '<div class="rd-row">'+
@@ -4218,6 +4225,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     function applyAL(m){
       var ty=typeFromAL(m);
       titleInput.value=alTitleOf(m);
+      var other=(m.title&&(m.title.native||m.title.romaji))||""; if(other&&other!==alTitleOf(m))scrim.querySelector("#rd-otitle").value=other;
       typeSel.value=ty; syncUnit();
       var tot=alTotalOf(m); if(tot) scrim.querySelector("#rd-total").value=tot;
       var au=alAuthorOf(m); if(au) scrim.querySelector("#rd-author").value=au;
@@ -4293,6 +4301,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       var t=scrim.querySelector("#rd-title").value.trim();
       if(!t){scrim.querySelector("#rd-title").focus();return}
       d.title=t;
+      d.otherTitle=scrim.querySelector("#rd-otitle").value.trim();
       d.type=scrim.querySelector("#rd-type").value;
       d.status=scrim.querySelector("#rd-status").value;
       d.chapters=numOrNull(scrim.querySelector("#rd-ch").value);
