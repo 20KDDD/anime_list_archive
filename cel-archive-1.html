@@ -267,6 +267,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .cfrow .favbtn2{flex:0 0 auto;background:transparent;border:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
 .cfrow .favbtn2[aria-pressed="true"]{color:var(--accent)}
 /* "my take" + emotion tags at the bottom of a card */
+.tempnote{font-size:11.5px;color:var(--muted);line-height:1.3;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .taketags{display:flex;flex-wrap:wrap;gap:5px}
 .taketag{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;line-height:1.4}
 .taketag.note{background:color-mix(in srgb,var(--gold,#F5C542) 16%,transparent);color:var(--gold,#F5C542);border:1px solid color-mix(in srgb,var(--gold,#F5C542) 34%,transparent)}
@@ -1300,6 +1301,7 @@ function cardHTML(it){
         ${it._example?"":`<button class="favbtn2" data-fav="${esc(it.id)}" aria-pressed="${!!it.favorite}" aria-label="${it.favorite?"Remove from":"Add to"} favorites">${it.favorite?"♥":"♡"}</button>`}
         ${st==="watching"&&!it._example?`<button class="plus" data-done="${esc(it.id)}" aria-label="Mark ${esc(it.title)} as finished">✓ Finish</button>`:""}
       </div>
+      ${(!it._example&&it.tempNote)?`<div class="tempnote" title="Temporary note">📌 ${esc(it.tempNote)}</div>`:""}
       ${(()=>{const em=it._example?[]:emoList(it);const hasTake=!it._example&&it.review;if(!hasTake&&!em.length)return"";return `<div class="taketags">${hasTake?`<span class="taketag note" title="You wrote a review / hot take">📝 My take</span>`:""}${em.length?`<span class="taketag emo" title="${esc(em.map(o=>o.l).join(", "))}">${em.map(o=>o.e).join("")}</span>`:""}</div>`;})()}
     </div>
   </article>`;
@@ -1661,9 +1663,8 @@ function openEdit(it){
         <div class="gpick" id="gPick"></div>
         <div style="display:flex;gap:6px;margin-top:4px"><input type="text" id="gCustom" placeholder="Add another genre"><button type="button" class="btn sm" id="gAdd">Add</button></div>
       </div>
-      <div class="field"><label for="eShelf">Shelf <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— which row in Shelves view (blank = auto by genre). Type a custom bucket like Superhero or Pokémon.</span></label>
-        <input type="text" id="eShelf" list="shelfOpts" placeholder="Auto (${esc(mainGenreOf(d))})" value="${esc(d.mainGenre||"")}">
-        <datalist id="shelfOpts">${[...new Set([...(d.genres||[]),...shelfNames()])].map(g=>`<option value="${esc(g)}">`).join("")}</datalist></div>
+      <div class="field"><label for="eTempNote">Temporary note <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— a quick scratchpad to track where you are, e.g. "on S2 ep 8"</span></label>
+        <input type="text" id="eTempNote" placeholder="e.g. on ep 7 · waiting for the dub · lent to Alex" value="${esc(d.tempNote||"")}"></div>
       <div class="field" id="eSynWrap"${d.synopsis?"":" hidden"}><label>Synopsis <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— from AniList</span></label><div class="synbox" id="eSyn">${esc(d.synopsis||"")}</div></div>
       <div class="field"><label for="eReview">My review / hot take <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— the stuff you have a lot to say about</span></label>
         <div class="stickywrap"><textarea id="eReview" class="sticky" rows="5" placeholder="Pour it out… the hot take, what hit, what didn't, the moment it clicked, who you'd recommend it to.">${esc(d.review||"")}</textarea></div></div>
@@ -1907,7 +1908,7 @@ function openEdit(it){
     const now=Date.now();
     const out={...d,poster:poster||null,alUrl:poster?(alUrl||null):null,posterTried:poster?false:!!d.posterTried,title,altTitle:$("#eAlt").value.trim()||null,kind:$("#eKind").value,sub:($("#eKind").value==="cartoon"?($("#eSub").value||null):null),demo:$("#eDemo").value||null,type,year:toInt($("#eYear").value),
       status,watchedYear:toInt($("#eWatched").value),startDate:$("#eStart").value||null,finishDate:$("#eFinish").value||null,score,genres,
-      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:($("#eNotes")?($("#eNotes").value.trim()||null):(d.notes||null)),review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),synopsis:(synopsis||d.synopsis||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),mainGenre:($("#eShelf")?($("#eShelf").value.trim()||null):(d.mainGenre||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
+      rewatches:toInt($("#eRe").value),favorite:$("#eFav").checked,hidden:$("#eHidden").checked,notes:($("#eNotes")?($("#eNotes").value.trim()||null):(d.notes||null)),review:$("#eReview")?($("#eReview").value.trim()||null):(d.review||null),synopsis:(synopsis||d.synopsis||null),emotions:($("#eEmotion")?[...$("#eEmotion").querySelectorAll(".emo.on")].map(b=>b.dataset.emo):(Array.isArray(d.emotions)?d.emotions:[])),mainGenre:(d.mainGenre||null),tempNote:($("#eTempNote")?($("#eTempNote").value.trim()||null):(d.tempNote||null)),alScore:(alScore!=null?alScore:(d.alScore!=null?d.alScore:null)),alScoreTried:(alScore!=null?true:!!d.alScoreTried),updatedAt:now};
     delete out.epWatched;delete out.epTotal;
     const wasWatched=new Set(seasonsOf(d).filter(x=>x.watched).map(x=>x.n));
     const fin=seasons.map((x,i)=>({x,i,w:status==="completed"?true:!!x.watched})).filter(o=>o.w&&!wasWatched.has(o.i+1)&&!o.x._manual&&o.x.effect==null);
