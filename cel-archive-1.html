@@ -259,23 +259,23 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .cardfoot{padding:10px 12px 12px;display:flex;flex-direction:column;gap:7px;min-width:0}
 .ptitle{font-weight:700;font-size:14.5px;line-height:1.22;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .cfrow{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
-.cfrow .plus{margin-left:auto}
 .stchip{flex:0 0 auto;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--st) 24%,transparent);color:var(--st)}
 .cmeta{flex:1;min-width:0;font-family:var(--mono);font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cfrow .plus{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;color:var(--ink);font-weight:800;font-size:12px;padding:3px 9px;cursor:pointer;line-height:1}
-.cfrow .plus:hover{border-color:var(--accent);color:var(--accent)}
-.cfrow .recentbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;font-size:13px;padding:3px 8px;cursor:pointer;line-height:1;opacity:.5;filter:grayscale(1)}
-.cfrow .recentbtn:hover{opacity:1;filter:none;border-color:#f0a020}
-.cfrow .recentbtn.on{opacity:1;filter:none;background:#f0a02022;border-color:#f0a020}
 .recentbadge{position:absolute;top:8px;left:8px;z-index:3;background:#f0a020;color:#1a1200;font-weight:800;font-size:10.5px;letter-spacing:.02em;padding:3px 8px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
-.cfrow .favbtn2{flex:0 0 auto;background:transparent;border:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
-.cfrow .favbtn2[aria-pressed="true"]{color:var(--accent)}
-/* "my take" + emotion tags at the bottom of a card */
-.tempnote{font-size:11.5px;color:var(--muted);line-height:1.3;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
-.taketags{display:flex;flex-wrap:wrap;gap:5px}
-.taketag{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;line-height:1.4}
+/* one tidy icon line: passive tags on the left, action buttons on the right */
+.cardicons{display:flex;align-items:center;gap:6px;min-width:0}
+.cardicons .ci-sp{flex:1;min-width:6px}
+.cardicons .favbtn2{flex:0 0 auto;background:transparent;border:none;color:var(--muted);font-size:17px;line-height:1;cursor:pointer;padding:0 2px}
+.cardicons .favbtn2[aria-pressed="true"]{color:var(--accent)}
+.cardicons .plus{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;color:var(--ink);font-weight:800;font-size:12px;padding:4px 9px;cursor:pointer;line-height:1}
+.cardicons .plus:hover{border-color:var(--accent);color:var(--accent)}
+.cardicons .recentbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;font-size:14px;padding:3px 8px;cursor:pointer;line-height:1;opacity:.45;filter:grayscale(1)}
+.cardicons .recentbtn:hover{opacity:1;filter:none;border-color:#f0a020}
+.cardicons .recentbtn.on{opacity:1;filter:none;background:#f0a02022;border-color:#f0a020}
+.taketag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap;line-height:1.3;flex:0 0 auto}
 .taketag.note{background:color-mix(in srgb,var(--gold,#F5C542) 16%,transparent);color:var(--gold,#F5C542);border:1px solid color-mix(in srgb,var(--gold,#F5C542) 34%,transparent)}
-.taketag.emo{background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
+.taketag.emo{background:var(--surface-2);color:var(--ink);border:1px solid var(--line);font-size:13px;padding:2px 7px}
+.taketag.tnote{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;background:var(--surface-2);color:var(--muted);border:1px solid var(--line);font-weight:600}
 /* sticky-note review textarea */
 .stickywrap{background:#F6E58D;background:linear-gradient(170deg,#F7EB9A,#F2D96B);border-radius:4px 4px 10px 4px;padding:12px 13px 14px;box-shadow:0 6px 16px rgba(0,0,0,.35);transform:rotate(-.5deg)}
 .stickywrap .sticky{width:100%;background:transparent;border:none;resize:vertical;color:#3a2e05;font-family:"Segoe Print","Comic Sans MS",system-ui,sans-serif;font-size:14px;line-height:1.5;outline:none}
@@ -1333,12 +1333,19 @@ function cardHTML(it){
       <div class="cfrow">
         <span class="stchip">${esc(ST_LABEL[st]||st)}</span>
         <span class="cmeta">${metaLine||"&nbsp;"}</span>
-        ${it._example?"":`<button class="favbtn2" data-fav="${esc(it.id)}" aria-pressed="${!!it.favorite}" aria-label="${it.favorite?"Remove from":"Add to"} favorites">${it.favorite?"♥":"♡"}</button>`}
-        ${st==="watching"&&!it._example?`<button class="plus" data-done="${esc(it.id)}" aria-label="Mark ${esc(it.title)} as finished">✓ Finish</button>`:""}
-        ${st==="completed"&&it.kind==="anime"&&!it._example?`<button class="recentbtn${it.id===getRecentFinish()?" on":""}" data-recent="${esc(it.id)}" aria-pressed="${it.id===getRecentFinish()}" title="${it.id===getRecentFinish()?"Just finished — tap to undo":"Mark as just finished"}">✨</button>`:""}
       </div>
-      ${(!it._example&&it.tempNote)?`<div class="tempnote" title="Temporary note">📌 ${esc(it.tempNote)}</div>`:""}
-      ${(()=>{const em=it._example?[]:emoList(it);const hasTake=!it._example&&it.review;if(!hasTake&&!em.length)return"";return `<div class="taketags">${hasTake?`<span class="taketag note" title="You wrote a review / hot take">📝 My take</span>`:""}${em.length?`<span class="taketag emo" title="${esc(em.map(o=>o.l).join(", "))}">${em.map(o=>o.e).join("")}</span>`:""}</div>`;})()}
+      ${it._example?"":(()=>{
+        const em=emoList(it), hasTake=!!it.review;
+        const left=
+          (hasTake?`<span class="taketag note" title="You wrote a review / hot take">📝</span>`:"")+
+          (em.length?`<span class="taketag emo" title="${esc(em.map(o=>o.l).join(", "))}">${em.map(o=>o.e).join("")}</span>`:"");
+        const mid=it.tempNote?`<span class="taketag tnote" title="${esc(it.tempNote)}">📌 ${esc(it.tempNote)}</span>`:`<span class="ci-sp"></span>`;
+        const right=
+          `<button class="favbtn2" data-fav="${esc(it.id)}" aria-pressed="${!!it.favorite}" aria-label="${it.favorite?"Remove from":"Add to"} favorites">${it.favorite?"♥":"♡"}</button>`+
+          (st==="watching"?`<button class="plus" data-done="${esc(it.id)}" aria-label="Mark ${esc(it.title)} as finished">✓ Finish</button>`:"")+
+          (st==="completed"&&it.kind==="anime"?`<button class="recentbtn${it.id===getRecentFinish()?" on":""}" data-recent="${esc(it.id)}" aria-pressed="${it.id===getRecentFinish()}" title="${it.id===getRecentFinish()?"Just finished — tap to undo":"Mark as just finished"}">✨</button>`:"");
+        return `<div class="cardicons">${left}${mid}${right}</div>`;
+      })()}
     </div>
   </article>`;
 }
@@ -2678,7 +2685,9 @@ async function refreshCommScores(manual){
   if(commRunning){if(manual)toast("Already refreshing community scores…");return}
   commRunning=true;
   try{
-    const pool=items().filter(x=>x&&x.id&&x.alUrl&&!x._example&&((x.alScore==null&&(manual||!x.alScoreTried))||(!x.synopsis&&(manual||!x.synopsisTried))));
+    /* community scores back-fill on every load (small); the heavier synopsis back-fill
+       only on a manual Refresh, so it never competes with interactive poster searches */
+    const pool=items().filter(x=>x&&x.id&&x.alUrl&&!x._example&&((x.alScore==null&&(manual||!x.alScoreTried))||(manual&&!x.synopsis&&!x.synopsisTried)));
     const alTodo=pool.filter(x=>alIdFromUrl(x.alUrl)).slice(0,manual?700:150);
     const tvTodo=pool.filter(x=>!alIdFromUrl(x.alUrl)&&tvmazeIdFromUrl(x.alUrl)).slice(0,manual?400:60);
     const omTodo=omdbKey()?pool.filter(x=>!alIdFromUrl(x.alUrl)&&!tvmazeIdFromUrl(x.alUrl)&&imdbIdFromUrl(x.alUrl)).slice(0,manual?400:40):[];
