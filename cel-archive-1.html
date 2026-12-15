@@ -264,6 +264,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .cmeta{flex:1;min-width:0;font-family:var(--mono);font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cfrow .plus{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;color:var(--ink);font-weight:800;font-size:12px;padding:3px 9px;cursor:pointer;line-height:1}
 .cfrow .plus:hover{border-color:var(--accent);color:var(--accent)}
+.cfrow .recentbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;font-size:13px;padding:3px 8px;cursor:pointer;line-height:1;opacity:.5;filter:grayscale(1)}
+.cfrow .recentbtn:hover{opacity:1;filter:none;border-color:#f0a020}
+.cfrow .recentbtn.on{opacity:1;filter:none;background:#f0a02022;border-color:#f0a020}
+.recentbadge{position:absolute;top:8px;left:8px;z-index:3;background:#f0a020;color:#1a1200;font-weight:800;font-size:10.5px;letter-spacing:.02em;padding:3px 8px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .cfrow .favbtn2{flex:0 0 auto;background:transparent;border:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
 .cfrow .favbtn2[aria-pressed="true"]{color:var(--accent)}
 /* "my take" + emotion tags at the bottom of a card */
@@ -322,6 +326,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .scorepick button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .scorehint{font-size:12.5px;color:var(--muted);min-height:1.2em}
 .synbox{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55;color:var(--ink);max-height:150px;overflow:auto;white-space:pre-wrap;-webkit-overflow-scrolling:touch}
+.recentedit{width:100%;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:10px;font-weight:700;color:var(--ink);cursor:pointer}
+.recentedit.on{background:#f0a02022;border-color:#f0a020;color:var(--ink)}
 .check{display:inline-flex;align-items:center;gap:8px;font-size:14px}
 .check input{width:18px;height:18px;accent-color:var(--accent)}
 .flagbox{border:1px dashed var(--st-on_hold);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -754,6 +760,32 @@ let toastTimer;
 function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,3200)}
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+
+/* ---------- recently-finished tracker ----------
+   One show at a time wears the "just finished" sticker in the library; Stats keeps
+   the full history. Only completed anime can be marked. */
+const RECENT_KEY="celarchive.recentFinish";
+const FINISH_HIST="celarchive.finishHistory.v1";
+function getRecentFinish(){return lsGet(RECENT_KEY)||""}
+function getFinishHist(){try{const a=JSON.parse(lsGet(FINISH_HIST)||"[]");return Array.isArray(a)?a:[]}catch(e){return[]}}
+function setFinishHist(a){lsSet(FINISH_HIST,JSON.stringify(a.slice(0,200)))}
+function markRecentFinish(id){
+  const it=store.items.get(id);if(!it)return;
+  lsSet(RECENT_KEY,id);
+  const hist=getFinishHist();
+  hist.unshift({id,at:Date.now(),title:it.title,poster:it.poster||null,score:(it.score||null),alScore:(it.alScore!=null?it.alScore:null),genres:(it.genres||[]).slice(0,8),kind:it.kind});
+  setFinishHist(hist);
+  try{if(window.CelArchiveRecency&&window.CelArchiveRecency.refresh)window.CelArchiveRecency.refresh();}catch(e){}
+  render();
+}
+function unmarkRecentFinish(id){
+  lsSet(RECENT_KEY,"");
+  const hist=getFinishHist();
+  if(hist[0]&&hist[0].id===id)hist.shift(); /* undo the stamp we just added */
+  setFinishHist(hist);
+  try{if(window.CelArchiveRecency&&window.CelArchiveRecency.refresh)window.CelArchiveRecency.refresh();}catch(e){}
+  render();
+}
 
 /* ---------- storage ---------- */
 const LS_KEY="celarchive.items.v1";
@@ -1293,6 +1325,7 @@ function cardHTML(it){
       ${aoYears.length?`<span class="aotybadge" title="Your Anime of the Year">🏆 ${aoYears.join(", ")}</span>`:""}
       ${it._example?`<span class="example-tag">Example</span>`:""}
       ${it.needsReview?`<span class="rvwbadge">Needs review</span>`:""}
+      ${(!it._example&&it.id===getRecentFinish())?`<span class="recentbadge">✨ Just finished</span>`:""}
     </div>
     <div class="cardfoot">
       <div class="ptitle">${esc(it.title)}</div>
@@ -1302,6 +1335,7 @@ function cardHTML(it){
         <span class="cmeta">${metaLine||"&nbsp;"}</span>
         ${it._example?"":`<button class="favbtn2" data-fav="${esc(it.id)}" aria-pressed="${!!it.favorite}" aria-label="${it.favorite?"Remove from":"Add to"} favorites">${it.favorite?"♥":"♡"}</button>`}
         ${st==="watching"&&!it._example?`<button class="plus" data-done="${esc(it.id)}" aria-label="Mark ${esc(it.title)} as finished">✓ Finish</button>`:""}
+        ${st==="completed"&&it.kind==="anime"&&!it._example?`<button class="recentbtn${it.id===getRecentFinish()?" on":""}" data-recent="${esc(it.id)}" aria-pressed="${it.id===getRecentFinish()}" title="${it.id===getRecentFinish()?"Just finished — tap to undo":"Mark as just finished"}">✨</button>`:""}
       </div>
       ${(!it._example&&it.tempNote)?`<div class="tempnote" title="Temporary note">📌 ${esc(it.tempNote)}</div>`:""}
       ${(()=>{const em=it._example?[]:emoList(it);const hasTake=!it._example&&it.review;if(!hasTake&&!em.length)return"";return `<div class="taketags">${hasTake?`<span class="taketag note" title="You wrote a review / hot take">📝 My take</span>`:""}${em.length?`<span class="taketag emo" title="${esc(em.map(o=>o.l).join(", "))}">${em.map(o=>o.e).join("")}</span>`:""}</div>`;})()}
@@ -1568,6 +1602,11 @@ async function handleCardClick(e){
     if(!up.watchedYear)up.watchedYear=new Date().getFullYear();
     try{await store.put(up);toast(it.score?`${it.title} marked completed`:`${it.title} completed. Tap it to give it a score.`)}catch(err){toast(errMsg(err))}
     return}
+  const rc=e.target.closest("[data-recent]");
+  if(rc){e.stopPropagation();const id=rc.dataset.recent;const it=store.items.get(id);if(!it)return;
+    if(getRecentFinish()===id){unmarkRecentFinish(id);toast("Removed the just-finished sticker.");}
+    else{markRecentFinish(id);toast(`✨ ${it.title} is now your just-finished show.`);}
+    return}
   const c=e.target.closest(".card");if(!c)return;
   if(c.classList.contains("example")){toast("That’s an example card. Add your own title to get started.");return}
   openEdit(store.items.get(c.dataset.id));
@@ -1653,6 +1692,7 @@ function openEdit(it){
         <div class="scorehint" id="scoreHint"></div>
         <div class="ecomm" id="eComm" hidden></div>
       </div>
+      ${(!isNew&&d.status==="completed"&&d.kind==="anime")?`<div class="field"><button type="button" class="btn recentedit${d.id===getRecentFinish()?" on":""}" id="eRecent">${d.id===getRecentFinish()?"✨ Just finished — tap to undo":"✨ Mark as just finished"}</button></div>`:""}
       <div class="field" id="seasonsWrap"${isMovie(d)?" hidden":""}>
         <div class="shead"><span class="lbl">Seasons</span>
           <label for="eSCount" style="font-size:13px;color:var(--muted)">How many</label><input type="number" id="eSCount" min="0" max="60" inputmode="numeric" value="${seasons.length}">
@@ -1665,12 +1705,12 @@ function openEdit(it){
         <div class="gpick" id="gPick"></div>
         <div style="display:flex;gap:6px;margin-top:4px"><input type="text" id="gCustom" placeholder="Add another genre"><button type="button" class="btn sm" id="gAdd">Add</button></div>
       </div>
-      <div class="field"><label for="eTempNote">Temporary note <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— a quick scratchpad to track where you are, e.g. "on S2 ep 8"</span></label>
+      <div class="field"><label for="eTempNote">Temporary note</label>
         <input type="text" id="eTempNote" placeholder="e.g. on ep 7 · waiting for the dub · lent to Alex" value="${esc(d.tempNote||"")}"></div>
-      <div class="field" id="eSynWrap"${d.synopsis?"":" hidden"}><label>Synopsis <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— from AniList</span></label><div class="synbox" id="eSyn">${esc(d.synopsis||"")}</div></div>
-      <div class="field"><label for="eReview">My review / hot take <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— the stuff you have a lot to say about</span></label>
+      <div class="field" id="eSynWrap"${d.synopsis?"":" hidden"}><label>Synopsis</label><div class="synbox" id="eSyn">${esc(d.synopsis||"")}</div></div>
+      <div class="field"><label for="eReview">My review / hot take</label>
         <div class="stickywrap"><textarea id="eReview" class="sticky" rows="5" placeholder="Pour it out… the hot take, what hit, what didn't, the moment it clicked, who you'd recommend it to.">${esc(d.review||"")}</textarea></div></div>
-      <div class="field"><label>How it made you feel <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">— tap all that apply</span></label>
+      <div class="field"><label>How it made you feel</label>
         <div class="emopick" id="eEmotion">
           ${EMO.map(o=>`<button type="button" class="emo${(Array.isArray(d.emotions)&&d.emotions.includes(o.k))?" on":""}" data-emo="${o.k}" title="${esc(o.l)}">${o.e} <span class="emoname">${esc(o.l)}</span></button>`).join("")}
         </div></div>
@@ -1712,6 +1752,9 @@ function openEdit(it){
   };hint();
   $("#scorePick").onclick=e=>{const b=e.target.closest("[data-s]");if(!b)return;const s=+b.dataset.s;score=score===s?null:s;
     sheet.querySelectorAll("#scorePick button").forEach(x=>x.setAttribute("aria-pressed",String(+x.dataset.s===score)));hint()};
+  if($("#eRecent"))$("#eRecent").onclick=()=>{const btn=$("#eRecent");const on=getRecentFinish()===d.id;
+    if(on){unmarkRecentFinish(d.id);btn.classList.remove("on");btn.textContent="✨ Mark as just finished";}
+    else{markRecentFinish(d.id);btn.classList.add("on");btn.textContent="✨ Just finished — tap to undo";}};
   /* Pull the community score from the source that matches the kind (AniList for anime, TVmaze for cartoons).
      Re-runs when the Kind dropdown changes, so switching cartoon↔anime re-pulls from the right database. */
   const srcFor=(k,t)=>k==="cartoon"?(t==="Movie"?"om":"tv"):"al";
@@ -2579,7 +2622,7 @@ function alGenresToApp(gs){const out=[];(gs||[]).forEach(g=>{const a=GENRE_ALIAS
 async function alSearchMany(list){
   const defs=[],parts=[],vars={};
   list.forEach((it,i)=>{defs.push(`$s${i}:String`);vars["s"+i]=cleanForSearch(it.title);
-    parts.push(`m${i}:Media(search:$s${i},type:ANIME${it.type==="Movie"?",format:MOVIE":""}){id siteUrl seasonYear format averageScore coverImage{large}}`)});
+    parts.push(`m${i}:Media(search:$s${i},type:ANIME${it.type==="Movie"?",format:MOVIE":""}){id siteUrl seasonYear format averageScore description(asHtml:false) coverImage{large}}`)});
   const j=await alQuery(`query(${defs.join(",")}){${parts.join(" ")}}`,vars);
   return list.map((_,i)=>(j.data&&j.data["m"+i])||null);
 }
@@ -2617,7 +2660,8 @@ async function findPosters(src,manual){
         const cur=store.items.get(batch[k].id);if(!cur)continue;const m=res[k];
         const yearOk=!m||!cur.year||!m.seasonYear||Math.abs(m.seasonYear-cur.year)<=3;
         const cs=(m&&m.averageScore!=null)?Math.round(m.averageScore)/10:null;
-        const up=m&&m.coverImage&&m.coverImage.large&&yearOk?{...cur,poster:m.coverImage.large,alUrl:m.siteUrl,posterTried:false,alScore:(cs!=null?cs:(cur.alScore!=null?cur.alScore:null)),alScoreTried:true}:{...cur,posterTried:true};
+        const syn=(m&&m.description&&!cur.synopsis)?stripHtmlM(m.description):(cur.synopsis||null);
+        const up=m&&m.coverImage&&m.coverImage.large&&yearOk?{...cur,poster:m.coverImage.large,alUrl:m.siteUrl,posterTried:false,alScore:(cs!=null?cs:(cur.alScore!=null?cur.alScore:null)),alScoreTried:true,synopsis:syn,synopsisTried:(m?true:cur.synopsisTried)}:{...cur,posterTried:true};
         if(up.poster)found++;
         try{await store.put(up)}catch(e){}
       }
@@ -2634,22 +2678,22 @@ async function refreshCommScores(manual){
   if(commRunning){if(manual)toast("Already refreshing community scores…");return}
   commRunning=true;
   try{
-    const pool=items().filter(x=>x&&x.id&&x.alUrl&&x.alScore==null&&(manual||!x.alScoreTried)&&!x._example);
+    const pool=items().filter(x=>x&&x.id&&x.alUrl&&!x._example&&((x.alScore==null&&(manual||!x.alScoreTried))||(!x.synopsis&&(manual||!x.synopsisTried))));
     const alTodo=pool.filter(x=>alIdFromUrl(x.alUrl)).slice(0,manual?700:150);
     const tvTodo=pool.filter(x=>!alIdFromUrl(x.alUrl)&&tvmazeIdFromUrl(x.alUrl)).slice(0,manual?400:60);
     const omTodo=omdbKey()?pool.filter(x=>!alIdFromUrl(x.alUrl)&&!tvmazeIdFromUrl(x.alUrl)&&imdbIdFromUrl(x.alUrl)).slice(0,manual?400:40):[];
     if(!alTodo.length&&!tvTodo.length&&!omTodo.length){if(manual)toast("Every linked title already has a community score.");return}
     const total=alTodo.length+tvTodo.length+omTodo.length;
     let changed=false,got=0,done=0;
-    const mark=(it,as)=>{const cur=store.items.get(it.id);if(!cur)return;cur.alScore=(as!=null?as:null);cur.alScoreTried=true;store.items.set(cur.id,cur);changed=true;if(as!=null)got++;};
+    const mark=(it,as,desc)=>{const cur=store.items.get(it.id);if(!cur)return;cur.alScore=(as!=null?as:(cur.alScore!=null?cur.alScore:null));cur.alScoreTried=true;if(desc!==undefined){if(desc&&!cur.synopsis)cur.synopsis=stripHtmlM(desc);cur.synopsisTried=true;}store.items.set(cur.id,cur);changed=true;if(as!=null)got++;};
     // AniList — batched by id (averageScore is 0–100)
     for(let i=0;i<alTodo.length;i+=25){
       const chunk=alTodo.slice(i,i+25);
       if(manual)toast(`Pulling community scores… ${done} of ${total}`);
       const defs=[],parts=[],vars={};
-      chunk.forEach((it,k)=>{const id=alIdFromUrl(it.alUrl);defs.push(`$i${k}:Int`);vars["i"+k]=id;parts.push(`m${k}:Media(id:$i${k}){id averageScore}`)});
+      chunk.forEach((it,k)=>{const id=alIdFromUrl(it.alUrl);defs.push(`$i${k}:Int`);vars["i"+k]=id;parts.push(`m${k}:Media(id:$i${k}){id averageScore description(asHtml:false)}`)});
       let j;try{j=await alQuery(`query(${defs.join(",")}){${parts.join(" ")}}`,vars)}catch(e){if(manual)toast("Couldn't reach AniList. Try again in a bit.");break}
-      chunk.forEach((it,k)=>{const m=j&&j.data&&j.data["m"+k];mark(it,(m&&m.averageScore!=null)?Math.round(m.averageScore)/10:null)});
+      chunk.forEach((it,k)=>{const m=j&&j.data&&j.data["m"+k];mark(it,(m&&m.averageScore!=null)?Math.round(m.averageScore)/10:null,(m?(m.description||""):undefined))});
       done+=chunk.length;
       if(i+25<alTodo.length)await sleep(manual?1100:1800);
     }
@@ -3593,6 +3637,9 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
         var rankEl=scrim.querySelector("#cach-rank");
         if(rankEl)reorderToRank(existing.id,cat||"girl",parseInt(rankEl.value,10));
       } else {
+        var nm=function(s){return String(s||"").trim().toLowerCase();};
+        var dupe=chars.filter(function(c){return nm(c.name)===nm(pending.name)&&nm(c.from)===nm(pending.from);})[0];
+        if(dupe){msg.textContent="“"+pending.name+"”"+(pending.from?" from "+pending.from:"")+" is already in your characters.";return;}
         chars.push({id:newId(),name:pending.name,from:pending.from,img:pending.img||null,cat:cat||"girl",arche:arche,tier:tier});
       }
       save();close();render();
@@ -4122,10 +4169,10 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     function opt(list,val){return list.map(function(e){return '<option value="'+e[0]+'"'+(val===e[0]?" selected":"")+'>'+esc(e[1])+'</option>'}).join("")}
     scrim.innerHTML='<div class="rd-modal" role="dialog" aria-modal="true">'+
       '<div class="rd-mh"><h2>'+(isNew?"Add title":"Edit title")+'</h2><button type="button" class="rd-x" aria-label="Close">×</button></div>'+
-      '<div class="rd-field rd-alsearch"><label>Title <span class="rd-allbl">· type to search AniList &amp; autofill</span></label><input id="rd-title" autocomplete="off" value="'+esc(d.title||"")+'" placeholder="Start typing a title…"><div id="rd-alres" class="rd-alres" hidden></div></div>'+
-      '<div class="rd-field"><label>Other title <span class="rd-synsrc">· Japanese, Chinese, English…</span></label><input id="rd-otitle" value="'+esc(d.otherTitle||"")+'" placeholder="original / alternate title"></div>'+
+      '<div class="rd-field rd-alsearch"><label>Title</label><input id="rd-title" autocomplete="off" value="'+esc(d.title||"")+'" placeholder="Start typing a title…"><div id="rd-alres" class="rd-alres" hidden></div></div>'+
+      '<div class="rd-field"><label>Other title</label><input id="rd-otitle" value="'+esc(d.otherTitle||"")+'" placeholder="original / alternate title"></div>'+
       '<div id="rd-albanner" class="rd-albanner" hidden></div>'+
-      '<div class="rd-field"><label>Poster</label><div class="rd-pedit"><div class="rd-pbox" id="rd-pbox"></div><div class="rd-pctl"><div class="rd-pbtns"><button type="button" class="rd-pfind" id="rd-pfind">Find poster</button><button type="button" class="rd-premove" id="rd-premove" hidden>Remove</button></div><span class="rd-phelp" id="rd-pmsg">Posters come from AniList — tap a result to autofill everything.</span></div></div><div class="rd-pres" id="rd-pres" hidden></div></div>'+
+      '<div class="rd-field"><label>Poster</label><div class="rd-pedit"><div class="rd-pbox" id="rd-pbox"></div><div class="rd-pctl"><div class="rd-pbtns"><button type="button" class="rd-pfind" id="rd-pfind">Find poster</button><button type="button" class="rd-premove" id="rd-premove" hidden>Remove</button></div><span class="rd-phelp" id="rd-pmsg"></span></div></div><div class="rd-pres" id="rd-pres" hidden></div></div>'+
       '<div class="rd-row">'+
         '<div class="rd-field"><label>Type</label><select id="rd-type">'+opt(TYPES.map(function(t){return [t[0],t[2]?t[1]+" ("+t[2]+")":t[1]]}),d.type)+'</select></div>'+
         '<div class="rd-field"><label>Status</label><select id="rd-status">'+opt(STATUS,d.status)+'</select></div>'+
@@ -4142,7 +4189,7 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
       '<div class="rd-field"><label>Author (optional)</label><input id="rd-author" value="'+esc(d.author||"")+'" placeholder="writer / artist"></div>'+
       '<div class="rd-field"><label>Genres (optional)</label><div class="rd-gpick" id="rd-gpick"></div>'+
         '<div class="rd-gadd"><input id="rd-gcustom" placeholder="Add another genre"><button type="button" class="rd-gaddbtn" id="rd-gaddbtn">Add</button></div></div>'+
-      '<div class="rd-field" id="rd-synwrap"'+(d.synopsis?"":" hidden")+'><label>Synopsis <span class="rd-synsrc">· from AniList</span></label><div class="rd-syn" id="rd-syn">'+esc(d.synopsis||"")+'</div></div>'+
+      '<div class="rd-field" id="rd-synwrap"'+(d.synopsis?"":" hidden")+'><label>Synopsis</label><div class="rd-syn" id="rd-syn">'+esc(d.synopsis||"")+'</div></div>'+
       '<div class="rd-field rd-sticky"><label>Review / hot take (optional)</label><textarea id="rd-review" placeholder="What did you think?">'+esc(d.review||"")+'</textarea></div>'+
       '<div class="rd-mact"><button type="button" class="rd-favtog'+(d.fav?" on":"")+'" id="rd-favbtn" aria-pressed="'+(!!d.fav)+'">'+(d.fav?"♥ Favorited":"♡ Favorite")+'</button>'+(isNew?'':'<button type="button" class="rd-del">Delete</button>')+'<span class="sp"></span><button type="button" class="rd-save">'+(isNew?"Add":"Save")+'</button></div>'+
     '</div>';
@@ -4774,64 +4821,106 @@ setTimeout(()=>{try{refreshCommScores()}catch(e){}},3000);
     if(document.getElementById("cab-style"))return;
     var s=document.createElement("style");s.id="cab-style";
     s.textContent=
-      ".lb-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:28px 0 12px}"+
-      ".lb-head h2{font-size:19px;font-weight:900;margin:0;color:var(--ink)}"+
-      ".lb-head .sub{font-size:13px;color:var(--muted)}"+
-      ".lb-you{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 13px;font-size:13px;color:#d9ccf5;line-height:1.5;margin-bottom:12px}"+
-      ".lb-you b{color:var(--ink)}"+
-      ".lb-list{display:flex;flex-direction:column;gap:7px}"+
-      ".lb-row{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:9px 12px}"+
-      ".lb-row.me{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}"+
-      ".lb-rank{flex:0 0 auto;width:22px;text-align:center;font-family:var(--mono,monospace);font-weight:800;font-size:13px;color:var(--muted)}"+
-      ".lb-row.me .lb-rank{color:var(--accent)}"+
-      ".lb-name{flex:0 0 40%;min-width:0;display:flex;flex-direction:column;line-height:1.15;overflow:hidden}"+
-      ".lb-name b{font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
-      ".lb-name small{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
-      ".lb-bar{flex:1;min-width:0;height:8px;background:var(--surface-2);border-radius:999px;overflow:hidden}"+
-      ".lb-bar b{display:block;height:100%;background:#A78BFA}"+
-      ".lb-row.me .lb-bar b{background:var(--accent)}"+
-      ".lb-n{flex:0 0 auto;min-width:46px;text-align:right;font-family:var(--mono,monospace);font-weight:800;font-size:13px;color:var(--ink)}"+
-      ".lb-foot{font-size:11px;color:var(--muted);margin:12px 2px 0;line-height:1.5}";
+      ".rc-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:28px 0 12px}"+
+      ".rc-head h2{font-size:19px;font-weight:900;margin:0;color:var(--ink)}"+
+      ".rc-head .sub{font-size:13px;color:var(--muted)}"+
+      ".rc-empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:22px 16px;color:var(--muted);font-size:13.5px;line-height:1.6}"+
+      ".rc-empty b{color:var(--ink)}"+
+      ".rc-list{display:flex;flex-direction:column;gap:9px}"+
+      ".rc-row{display:flex;gap:11px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}"+
+      ".rc-row.cur{border-color:#f0a020;background:#f0a0200d}"+
+      ".rc-pos{flex:0 0 auto;width:46px;height:66px;border-radius:7px;overflow:hidden;background:var(--surface-2);display:flex;align-items:center;justify-content:center}"+
+      ".rc-pos img{width:100%;height:100%;object-fit:cover}"+
+      ".rc-pos span{font-size:18px;opacity:.6}"+
+      ".rc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}"+
+      ".rc-t{font-weight:700;font-size:14px;color:var(--ink);line-height:1.2}"+
+      ".rc-t .cur-tag{font-size:10px;font-weight:800;color:#f0a020;margin-left:6px}"+
+      ".rc-sub{font-size:11.5px;color:var(--muted);line-height:1.3}"+
+      ".rc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}"+
+      ".rc-chip{font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 9px;border:1px solid var(--line);white-space:nowrap}"+
+      ".rc-chip.up{color:#2f9e44;border-color:#2f9e4455;background:#2f9e4415}"+
+      ".rc-chip.down{color:#e8590c;border-color:#e8590c55;background:#e8590c15}"+
+      ".rc-chip.even{color:var(--muted)}"+
+      ".rc-chip.drastic{color:#e03131;border-color:#e0313155;background:#e0313112}"+
+      ".rc-chip.diff{color:#1c7ed6;border-color:#1c7ed655;background:#1c7ed612}"+
+      ".rc-chip.similar{color:#2f9e44;border-color:#2f9e4455;background:#2f9e4412}"+
+      ".rc-chip.mild{color:var(--muted)}"+
+      ".rc-more{margin:12px auto 0;display:block;background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:8px 18px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit}"+
+      ".rc-foot{font-size:11px;color:var(--muted);margin:12px 2px 0;line-height:1.5}";
     document.head.appendChild(s);
   }
 
+  /* ---- recently-finished history ---- */
+  var RECENT_KEY="celarchive.recentFinish", FINISH_HIST="celarchive.finishHistory.v1", rcShowAll=false;
+  function getRecentFinish(){return lsGet(RECENT_KEY)||""}
+  function getFinishHist(){try{var a=JSON.parse(lsGet(FINISH_HIST)||"[]");return Array.isArray(a)?a:[]}catch(e){return[]}}
+  function norm(s){return String(s||"").trim().toLowerCase()}
+  function fmtAgo(ts){if(!ts)return "";var s=Math.round((Date.now()-ts)/1000);if(s<60)return "just now";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<24)return h+"h ago";var d=Math.round(h/24);if(d<30)return d+"d ago";var mo=Math.round(d/30);if(mo<12)return mo+"mo ago";return Math.round(mo/12)+"y ago";}
+  function resolveEntry(h,byId){
+    var live=byId[h.id];
+    return {id:h.id,at:h.at,
+      title:(live&&live.title)||h.title||"Untitled",
+      poster:(live&&live.poster)||h.poster||null,
+      score:(live&&live.score!=null)?live.score:(h.score!=null?h.score:null),
+      alScore:(live&&live.alScore!=null)?live.alScore:(h.alScore!=null?h.alScore:null),
+      genres:((live&&live.genres&&live.genres.length)?live.genres:(h.genres||[]))};
+  }
+  function fansChip(e){
+    if(e.score==null||e.alScore==null)return "";
+    var d=e.score-e.alScore,even=Math.abs(d)<0.25,cls=even?"even":(d>0?"up":"down"),ar=even?"≈":(d>0?"▲":"▼");
+    return '<span class="rc-chip '+cls+'" title="You '+e.score+' · fans '+e.alScore.toFixed(1)+'">You '+e.score+' · Fans '+e.alScore.toFixed(1)+' '+ar+(even?"":(d>0?" +":" ")+d.toFixed(1))+'</span>';
+  }
+  function changeChip(cur,prev){
+    if(!prev)return '<span class="rc-chip mild">first tracked finish</span>';
+    var swing=(cur.score!=null&&prev.score!=null)?(cur.score-prev.score):null;
+    var cg=(cur.genres||[]).map(norm),pg=(prev.genres||[]).map(norm);
+    var shared=cg.filter(function(g){return pg.indexOf(g)>=0}).length;
+    var genreDiff=(cg.length&&pg.length)?(shared===0):false;
+    var bigSwing=swing!=null&&Math.abs(swing)>=3;
+    var label,cls;
+    if(bigSwing&&genreDiff){label="⚡ Drastic change";cls="drastic";}
+    else if(bigSwing){label=(swing>0?"▲":"▼")+" Big swing "+(swing>0?"+":"")+swing;cls=swing>0?"up":"down";}
+    else if(genreDiff){label="🔀 Different genre";cls="diff";}
+    else if(shared>0&&(swing==null||Math.abs(swing)<=1)){label="≈ Similar vibe";cls="similar";}
+    else {label="~ Some change";cls="mild";}
+    return '<span class="rc-chip '+cls+'" title="vs your previous finish: '+esc(prev.title)+'">'+label+'</span>';
+  }
   function render(){
     if(!page)return;
     var wrap=page.querySelector("#cab-wrap");if(!wrap)return;
-    var cache=cacheGet();
-    var you=animeCompleted();
-    var rows=CREATORS.map(function(c){return {name:c.name,tag:c.tag,n:countFor(c,cache),you:false}});
-    rows.push({name:"You",tag:"your library",n:you,you:true});
-    rows.sort(function(a,b){return b.n-a.n || (a.you?-1:(b.you?1:0));});
-    var max=Math.max(1,rows[0].n);
-    var rank=1; for(var i=0;i<rows.length;i++){if(rows[i].you){rank=i+1;break;}}
-    var total=rows.length, below=total-rank, next=rank>1?rows[rank-2]:null;
-    var head = 'You’ve completed <b>'+you+'</b> anime — ranked <b>#'+rank+'</b> of '+total+'. '+
-      (next ? (next.n-you)+' behind <b>'+esc(next.name)+'</b>.' : 'That tops the whole board 👑') +
-      (below>0 ? ' Ahead of '+below+' of them.' : '');
-    wrap.innerHTML=
-      '<div class="lb-head"><h2>Leaderboard</h2><span class="sub">your anime count vs anitubers — live from MyAnimeList</span></div>'+
-      '<div class="lb-you">'+head+'</div>'+
-      '<div class="lb-list">'+rows.map(function(r,i){
-        return '<div class="lb-row'+(r.you?" me":"")+'">'+
-          '<span class="lb-rank">'+(i+1)+'</span>'+
-          '<span class="lb-name"><b>'+esc(r.name)+'</b><small>'+esc(r.tag)+'</small></span>'+
-          '<span class="lb-bar"><b style="width:'+Math.max(4,Math.round(r.n/max*100))+'%"></b></span>'+
-          '<span class="lb-n">'+r.n+'</span>'+
-        '</div>';
-      }).join("")+'</div>'+
-      '<p class="lb-foot">A mix of anitubers and random public MyAnimeList users. Every number is <b>completed anime</b> only — pulled live (via Jikan) and refreshed automatically. Yours follows the same rule: completed <b>anime</b> only, so what you sampled or dropped doesn’t count (same as them).</p>';
+    var hist=getFinishHist(), curId=getRecentFinish();
+    var byId={};lib().forEach(function(x){if(x&&x.id)byId[x.id]=x;});
+    var head='<div class="rc-head"><h2>Recently finished</h2><span class="sub">your finish history — ratings vs fans, genres, and how your taste shifts</span></div>';
+    if(!hist.length){
+      wrap.innerHTML=head+'<div class="rc-empty">Nothing tracked yet. When you actually finish an anime, tap the <b>✨</b> on its card (or <b>Mark as just finished</b> in its editor). Only one show wears the sticker at a time — every stamp is logged here with a before/after on your ratings and taste.</div>';
+      return;
+    }
+    var resolved=hist.map(function(h){return resolveEntry(h,byId);});
+    var shown=rcShowAll?resolved:resolved.slice(0,10);
+    var rowsHtml=shown.map(function(e,i){
+      var prev=resolved[i+1], cur=(e.id===curId&&i===0);
+      return '<div class="rc-row'+(cur?" cur":"")+'">'+
+        '<div class="rc-pos">'+(e.poster?'<img src="'+esc(e.poster)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">':'<span>🎬</span>')+'</div>'+
+        '<div class="rc-main">'+
+          '<div class="rc-t">'+esc(e.title)+(cur?'<span class="cur-tag">✨ current</span>':"")+'</div>'+
+          '<div class="rc-sub">finished '+fmtAgo(e.at)+(e.genres.length?" · "+esc(e.genres.slice(0,3).join(", ")):"")+'</div>'+
+          '<div class="rc-chips">'+fansChip(e)+changeChip(e,prev)+'</div>'+
+        '</div>'+
+      '</div>';
+    }).join("");
+    var moreBtn=(resolved.length>10)?'<button type="button" class="rc-more" id="rc-more">'+(rcShowAll?"Show less":"Show all "+resolved.length)+'</button>':"";
+    wrap.innerHTML=head+'<div class="rc-list">'+rowsHtml+'</div>'+moreBtn+'<p class="rc-foot">Logged only when you tap “just finished”, so retro-adding a show you finished years ago won’t clutter this. Each comparison is against the finish right before it.</p>';
+    var mb=wrap.querySelector("#rc-more");if(mb)mb.onclick=function(){rcShowAll=!rcShowAll;render();};
   }
 
   function build(){
     styleEl();
     var wrap=document.createElement("div");wrap.id="cab-wrap";
     page.appendChild(wrap);
+    window.CelArchiveRecency={refresh:render};
     render();
-    fetchAll(render); /* pull live MAL counts, then re-render */
-    /* refresh when the Stats tab is opened (library may have changed) */
     var navBtn=document.querySelector('#canv-nav [data-view="stats"]');
-    if(navBtn)navBtn.addEventListener("click",function(){render();fetchAll(render);});
+    if(navBtn)navBtn.addEventListener("click",function(){render();});
   }
 
   function mount(tries){
