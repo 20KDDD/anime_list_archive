@@ -702,11 +702,13 @@ const EMO_BY=Object.fromEntries(EMO.map(o=>[o.k,o]));
 function emoList(it){return (it&&Array.isArray(it.emotions)?it.emotions:[]).map(k=>EMO_BY[k]).filter(Boolean);}
 /* ---- Shelves view: one main genre per show (specific beats generic) ---- */
 const GENRE_PRIORITY=["Isekai","Mecha","Mahou Shoujo","Idol","Sports","Music","Martial Arts","Cultivation","Wuxia","Xianxia","Space","Vampire","Detective","Military","Historical","Psychological","Mystery","Horror","Thriller","Supernatural","Sci-Fi","Slice of Life","Iyashikei","Harem","Ecchi","Romance","School","Fantasy","Adventure","Action","Drama","Parody","Comedy","Family","Kids"];
-const POKEMON_RE=/pok[eé]mon|pocket monsters/i;
+const POKEMON_RE=/pokemon|pocket monsters/i;
+const deaccent=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"");
 function mainGenreOf(it){
   if(it&&it.mainGenre)return it.mainGenre; /* manual override wins */
   if(it&&it.kind==="cartoon"&&it.sub==="superhero")return "Superhero"; /* your manual Cartoon type */
-  const t=String((it&&it.title)||"")+" "+String((it&&it.altTitle)||"");
+  /* strip accents first so "Pokémon" (any é form) matches "pokemon" */
+  const t=deaccent(String((it&&it.title)||"")+" "+String((it&&it.altTitle)||""));
   if(POKEMON_RE.test(t))return "Pokémon";
   const gs=(it&&it.genres)||[];
   if(!gs.length)return "Unsorted";
