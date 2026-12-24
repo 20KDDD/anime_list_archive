@@ -260,22 +260,28 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .ptitle{font-weight:700;font-size:14.5px;line-height:1.22;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .cfrow{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
 .stchip{flex:0 0 auto;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--st) 24%,transparent);color:var(--st)}
-.cmeta{flex:1;min-width:0;font-family:var(--mono);font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmeta{flex:1 1 100px;min-width:0;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:normal;line-height:1.35}
 .recentbadge{position:absolute;top:8px;left:8px;z-index:3;background:#f0a020;color:#1a1200;font-weight:800;font-size:10.5px;letter-spacing:.02em;padding:3px 8px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
-/* one tidy icon line: passive tags on the left, action buttons on the right */
-.cardicons{display:flex;align-items:center;gap:6px;min-width:0}
-.cardicons .ci-sp{flex:1;min-width:6px}
-.cardicons .favbtn2{flex:0 0 auto;background:transparent;border:none;color:var(--muted);font-size:17px;line-height:1;cursor:pointer;padding:0 2px}
-.cardicons .favbtn2[aria-pressed="true"]{color:var(--accent)}
-.cardicons .plus{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;color:var(--ink);font-weight:800;font-size:12px;padding:4px 9px;cursor:pointer;line-height:1}
-.cardicons .plus:hover{border-color:var(--accent);color:var(--accent)}
-.cardicons .recentbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;font-size:14px;padding:3px 8px;cursor:pointer;line-height:1;opacity:.45;filter:grayscale(1)}
-.cardicons .recentbtn:hover{opacity:1;filter:none;border-color:#f0a020}
-.cardicons .recentbtn.on{opacity:1;filter:none;background:#f0a02022;border-color:#f0a020}
-.taketag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap;line-height:1.3;flex:0 0 auto}
+/* card footer rows: status/meta, trajectory, passive tags, actions */
+/* passive indicator chips (review, emotions) — their own wrapping row */
+.cardtags{display:flex;align-items:center;gap:7px;flex-wrap:wrap;row-gap:7px;min-width:0}
+/* action buttons — their own row, so nothing squishes them */
+.cardacts{display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:7px;min-width:0}
+.cardacts .favbtn2{flex:0 0 auto;background:transparent;border:none;color:var(--muted);font-size:19px;line-height:1;cursor:pointer;padding:2px 4px}
+.cardacts .favbtn2[aria-pressed="true"]{color:var(--accent)}
+.cardacts .plus{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;color:var(--ink);font-weight:800;font-size:12px;padding:5px 11px;cursor:pointer;line-height:1;white-space:nowrap}
+.cardacts .plus:hover{border-color:var(--accent);color:var(--accent)}
+.cardacts .recentbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;font-size:15px;padding:4px 10px;cursor:pointer;line-height:1;opacity:.45;filter:grayscale(1)}
+.cardacts .recentbtn:hover{opacity:1;filter:none;border-color:#f0a020}
+.cardacts .recentbtn.on{opacity:1;filter:none;background:#f0a02022;border-color:#f0a020}
+.taketag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;padding:4px 9px;border-radius:999px;white-space:nowrap;line-height:1.25;flex:0 0 auto;max-width:100%}
 .taketag.note{background:color-mix(in srgb,var(--gold,#F5C542) 16%,transparent);color:var(--gold,#F5C542);border:1px solid color-mix(in srgb,var(--gold,#F5C542) 34%,transparent)}
-.taketag.emo{background:var(--surface-2);color:var(--ink);border:1px solid var(--line);font-size:13px;padding:2px 7px}
-.taketag.tnote{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;background:var(--surface-2);color:var(--muted);border:1px solid var(--line);font-weight:600}
+.taketag.emo{background:var(--surface-2);color:var(--ink);border:1px solid var(--line);font-size:14px;padding:3px 9px;gap:6px;flex-wrap:wrap;row-gap:2px}
+.taketag.emo i{font-style:normal;line-height:1;display:inline-block}
+/* temp note — full-width line, wraps to 2 lines instead of cutting words */
+.taketag.tnote{display:flex;width:100%;align-items:flex-start;white-space:normal;background:var(--surface-2);color:var(--muted);border:1px solid var(--line);font-weight:600;gap:6px}
+.taketag.tnote .pin{font-style:normal;line-height:1.3;flex:0 0 auto}
+.taketag.tnote .tnx{min-width:0;overflow-wrap:break-word;word-break:break-word}
 /* season trajectory chip */
 .trajrow{display:flex;min-width:0}
 .traj{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;padding:4px 9px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
@@ -1434,15 +1440,17 @@ function cardHTML(it){
       ${it._example?"":trajChipHTML(it)}
       ${it._example?"":(()=>{
         const em=emoList(it), hasTake=!!it.review;
-        const left=
+        const tags=
           (hasTake?`<span class="taketag note" title="You wrote a review / hot take">📝</span>`:"")+
-          (em.length?`<span class="taketag emo" title="${esc(em.map(o=>o.l).join(", "))}">${em.map(o=>o.e).join("")}</span>`:"");
-        const mid=it.tempNote?`<span class="taketag tnote" title="${esc(it.tempNote)}">📌 ${esc(it.tempNote)}</span>`:`<span class="ci-sp"></span>`;
-        const right=
+          (em.length?`<span class="taketag emo" title="${esc(em.map(o=>o.l).join(", "))}">${em.map(o=>`<i>${o.e}</i>`).join("")}</span>`:"");
+        const note=it.tempNote?`<span class="taketag tnote" title="${esc(it.tempNote)}"><i class="pin">📌</i><span class="tnx">${esc(it.tempNote)}</span></span>`:"";
+        const acts=
           `<button class="favbtn2" data-fav="${esc(it.id)}" aria-pressed="${!!it.favorite}" aria-label="${it.favorite?"Remove from":"Add to"} favorites">${it.favorite?"♥":"♡"}</button>`+
           (st==="watching"?`<button class="plus" data-done="${esc(it.id)}" aria-label="Mark ${esc(it.title)} as finished">✓ Finish</button>`:"")+
           (st==="completed"&&it.kind==="anime"?`<button class="recentbtn${it.id===getRecentFinish()?" on":""}" data-recent="${esc(it.id)}" aria-pressed="${it.id===getRecentFinish()}" title="${it.id===getRecentFinish()?"Just finished — tap to undo":"Mark as just finished"}">✨</button>`:"");
-        return `<div class="cardicons">${left}${mid}${right}</div>`;
+        return (tags?`<div class="cardtags">${tags}</div>`:"")+
+          note+
+          `<div class="cardacts">${acts}</div>`;
       })()}
     </div>
   </article>`;
