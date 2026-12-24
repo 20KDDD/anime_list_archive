@@ -276,6 +276,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .taketag.note{background:color-mix(in srgb,var(--gold,#F5C542) 16%,transparent);color:var(--gold,#F5C542);border:1px solid color-mix(in srgb,var(--gold,#F5C542) 34%,transparent)}
 .taketag.emo{background:var(--surface-2);color:var(--ink);border:1px solid var(--line);font-size:13px;padding:2px 7px}
 .taketag.tnote{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;background:var(--surface-2);color:var(--muted);border:1px solid var(--line);font-weight:600}
+/* season trajectory chip */
+.trajrow{display:flex;min-width:0}
+.traj{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;padding:4px 9px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.traj .v{font-family:var(--mono)}
+.traj .ti{font-size:12px}
+.traj.up{color:#51cf66;border-color:#2f9e4466;background:#2f9e4418}
+.traj.down{color:#ff8787;border-color:#e0313166;background:#e0313118}
+.traj.hold{color:#74c0fc;border-color:#1c7ed666;background:#1c7ed618}
+.traj.mixed{color:#da9bff;border-color:#8b5cf666;background:#8b5cf618}
+.traj.peak{color:#ffd43b;border-color:#f0a02066;background:#f0a02018}
+.spark{display:inline-flex;align-items:flex-end;gap:2px;height:16px;flex:0 0 auto}
+.spark i{width:4px;border-radius:2px;background:currentColor;opacity:.85;display:block}
 /* sticky-note review textarea */
 .stickywrap{background:#F6E58D;background:linear-gradient(170deg,#F7EB9A,#F2D96B);border-radius:4px 4px 10px 4px;padding:12px 13px 14px;box-shadow:0 6px 16px rgba(0,0,0,.35);transform:rotate(-.5deg)}
 .stickywrap .sticky{width:100%;background:transparent;border:none;resize:vertical;color:#3a2e05;font-family:"Segoe Print","Comic Sans MS",system-ui,sans-serif;font-size:14px;line-height:1.5;outline:none}
@@ -1078,6 +1090,8 @@ function renderBand(){
       </div>`;
     }
   }
+  const cartoonDoneY=baseSrc.filter(x=>x.status==="completed"&&x.kind==="cartoon"&&x.year&&!isAdultTitle(x));
+  const cartoonHist=(bk!=="anime")?buildYearHist(cartoonDoneY,{title:"Cartoons by release year",noun:"cartoons",prefix:"c",expKey:"celarchive.yrExpandC",expAttr:"data-yrexpc",aria:"Completed cartoons by release year"}):"";
   const tile=(k,v,sub,cls,key)=>key?`<button type="button" class="stat statbtn${cls?" "+cls:""}" data-tileset="${esc(key)}" title="Tap to see these titles"><span class="k">${k}</span><span class="v">${v}</span><span class="s">${sub}</span><span class="statgo">›</span></button>`:`<div class="stat${cls?" "+cls:""}"><span class="k">${k}</span><span class="v">${v}</span><span class="s">${sub}</span></div>`;
   BAND_TILE_SETS={};
   const regTile=(key,title,arr)=>{if(arr.length)BAND_TILE_SETS[key]={title,items:[...arr].sort((a,b)=>(b.score||0)-(a.score||0)||String(a.title).localeCompare(String(b.title)))}};
@@ -1095,12 +1109,56 @@ function renderBand(){
       <div class="bars">${counts.map((c,i)=>`<button type="button" class="bar${c?" click":""}"${c?` data-bucket="${i+1}"`:""} title="${c} title(s)" aria-label="${c} title(s) rated ${i+1}"><span>${c||""}</span><b class="${c?"":"zero"}${distMode==="fan"?" fan":""}" style="height:${c?Math.max(4,c/max*58):2}px"></b></button>`).join("")}</div>
       <div class="axis">${counts.map((_,i)=>`<span>${i+1}</span>`).join("")}</div>
       ${distMode==="fan"?`<p class="help" style="margin:6px 2px 0;grid-column:1/-1">How many of your ${fanScored.length} community-scored shows sit at each fan rating 1–10.</p>`:""}
-    </div>`+yearHist;
+    </div>`+yearHist+cartoonHist;
 }
 let TASTE_SETS={};
 let BAND_SETS={};
 let BAND_YEAR_SETS={};
 let BAND_TILE_SETS={};
+/* Build a "completed by release year" histogram for a set of titles. Shared by the
+   anime and cartoon charts. Adds year->titles entries into BAND_YEAR_SETS under
+   o.prefix+year so the two charts never collide, and returns the chart HTML. */
+function buildYearHist(doneY,o){
+  const ymap={};doneY.forEach(x=>{const y=+x.year;(ymap[y]=ymap[y]||[]).push(x)});
+  const ys=Object.keys(ymap).map(Number);
+  if(!ys.length)return "";
+  const minY=Math.min(...ys),maxY=Math.max(...ys),years=[];
+  for(let y=minY;y<=maxY;y++)years.push(y);
+  const yCounts=years.map(y=>(ymap[y]||[]).length), yMax=Math.max(1,...yCounts);
+  const median=(a)=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;};
+  const pickBest=(field)=>{
+    const ys2=years.map(y=>{const v=(ymap[y]||[]).filter(x=>x[field]!=null);return {y:y,n:v.length,sum:v.reduce((t,x)=>t+x[field],0)};}).filter(s=>s.n>0);
+    if(!ys2.length)return null;
+    const allN=ys2.reduce((t,s)=>t+s.n,0), gMean=ys2.reduce((t,s)=>t+s.sum,0)/allN;
+    const med=median(ys2.map(s=>s.n));
+    const PRIOR=Math.max(3,med);
+    const minPool=Math.max(3,Math.round(med*0.4));
+    let best=null;
+    for(let pool=minPool;pool>=1&&!best;pool--){
+      ys2.forEach(s=>{if(s.n<pool)return;const w=(PRIOR*gMean+s.sum)/(PRIOR+s.n);
+        if(!best||w>best.w||(w===best.w&&s.n>best.n))best={y:s.y,avg:s.sum/s.n,w:w,n:s.n};});
+    }
+    return best;
+  };
+  const bestMine=pickBest("score"), bestFan=pickBest("alScore");
+  years.forEach(y=>{if(ymap[y])BAND_YEAR_SETS[o.prefix+y]={title:y+" "+o.noun+" you completed ("+ymap[y].length+")",items:[...ymap[y]].sort((a,b)=>(b.score||0)-(a.score||0)||String(a.title).localeCompare(String(b.title)))};});
+  const n=years.length, twoD=n>8;
+  const expand=lsGet(o.expKey)==="1"&&n>8;
+  const per=38;
+  const colStyle=expand?`grid-template-columns:repeat(${n},${per}px);width:${n*per}px`:`grid-template-columns:repeat(${n},1fr)`;
+  const step=expand?1:(n<=8?1:n<=16?2:Math.ceil(n/8));
+  const showNum=expand||n<=16;
+  const canExpand=n>8;
+  return `<div class="hist yhist" aria-label="${esc(o.aria)}">
+    <div class="histhead"><span class="k lbl">${esc(o.title)}</span><span class="histright"><span class="histmean">${doneY.length} total</span>${canExpand?`<button type="button" class="yexp" ${o.expAttr}="${expand?0:1}">${expand?"Collapse":"Expand"}</button>`:""}</span></div>
+    <div class="yscroll${expand?" on":""}">
+      <div class="bars" style="${colStyle}">${years.map((y,i)=>{const c=yCounts[i];const bm=bestMine&&bestMine.y===y,bf=bestFan&&bestFan.y===y;const bc=(bm?" bestmine":"")+(bf?" bestfan":"");const tt=`${c} ${o.noun} · ${y}`+(bm?` · your best avg ${bestMine.avg.toFixed(1)}`:"")+(bf?` · fans' best avg ${bestFan.avg.toFixed(1)}`:"");return `<button type="button" class="bar${c?" click":""}"${c?` data-year="${o.prefix}${y}"`:""} title="${esc(tt)}" aria-label="${esc(tt)}"><span>${showNum?(c||""):""}</span><b class="${c?"":"zero"} yr${bc}" style="height:${c?Math.max(4,c/yMax*58):2}px"></b></button>`}).join("")}</div>
+      <div class="axis" style="${colStyle}">${years.map((y,i)=>`<span>${(i%step===0||i===n-1)?("'"+String(y).slice(2)):""}</span>`).join("")}</div>
+    </div>
+    ${(bestMine||bestFan)?`<div class="ylegend">${bestMine?`<span class="yl"><i class="yl-mine"></i>Your top year ’${String(bestMine.y).slice(2)}</span>`:""}${bestFan?`<span class="yl"><i class="yl-fan"></i>Fans’ top year ’${String(bestFan.y).slice(2)}</span>`:""}</div>`:""}
+    ${expand?`<p class="help" style="margin:6px 2px 0">Scroll sideways to see every year. Tap a bar for that year's ${o.noun}.</p>`:""}
+  </div>`;
+}
 function renderTaste(){
   const el=$("#taste");
   const src=(isExampleMode()?EXAMPLES:items()).filter(x=>!isAdultTitle(x)); /* hentai excluded from taste charts */
@@ -1307,6 +1365,45 @@ function aotySilverYearsFor(id){const m=getAoty();const ys=[];Object.keys(m).for
 const AW_SHORT={"Film of the Year":"Best Film"};
 function awardChipsFor(id){const m=getAoty();const valid={};CR_CATS.forEach(c=>{if(c.k!=="Anime of the Year")valid[c.k]=1});const out=[];Object.keys(m).forEach(y=>{const yo=m[y]||{};Object.keys(yo).forEach(cat=>{if(!valid[cat])return;const v=yo[cat]||{};if(aoBase(v.w)===String(id))out.push({cat,year:+y})})});out.sort((a,b)=>b.year-a.year||a.cat.localeCompare(b.cat));return out;}
 function isAdultTitle(it){return !!(it&&(it.isAdult===true||(it.genres||[]).some(function(g){return /^\s*hentai\s*$/i.test(String(g))})));}
+/* ---- season trajectory: read each season's effect-on-rating (−3…+3) and
+   summarize how the show evolved across seasons. Returns a chip spec or null. ---- */
+function trajSpark(eff){
+  return `<span class="spark">${eff.slice(0,6).map(e=>{const h=Math.round(5+((Math.max(-3,Math.min(3,e))+3)/6)*11);return `<i style="height:${h}px"></i>`}).join("")}</span>`;
+}
+function fmtEff(v){return v>0?("+"+v):v<0?("−"+Math.abs(v)):"±0";}
+function seasonTrajectory(it){
+  if(!it)return null;
+  const ss=Array.isArray(it.seasons)?it.seasons:[];
+  if(ss.length<2)return null;
+  const sorted=[...ss].sort((a,b)=>(a.n||0)-(b.n||0));
+  const eff=sorted.map(s=>(typeof s.effect==="number"?s.effect:0));
+  if(!eff.some(e=>e!==0))return null; /* no season effects recorded */
+  const later=eff.slice(1), laterSum=later.reduce((a,b)=>a+b,0);
+  const firstEff=eff[0], lastEff=eff[eff.length-1], net=eff.reduce((a,b)=>a+b,0);
+  const maxLater=later.length?Math.max(...later):0, minLater=later.length?Math.min(...later):0;
+  const firstNZLater=later.find(e=>e!==0)||0;
+  const spark=trajSpark(eff);
+  let r;
+  if(later.every(e=>e===0)){
+    if(firstEff>0)r={cls:"hold",icon:"➡️",label:"held the bar",val:null,desc:"A strong start that later seasons held — not a decline."};
+    else return null;
+  } else if(minLater>=0 && laterSum>0){
+    r={cls:"up",icon:"📈",label:"got better",val:net,desc:"Got better as the seasons went ("+fmtEff(net)+" overall)."};
+  } else if(firstEff>0 && maxLater<=0 && minLater<0 && laterSum>=-2){
+    r={cls:"peak",icon:"⛰️",label:"peaked at S1",val:laterSum,desc:"Peaked early; a mild slip after ("+fmtEff(laterSum)+"), still strong."};
+  } else if(maxLater<=0 && laterSum<0){
+    r={cls:"down",icon:"📉",label:"fell off",val:net,desc:"Fell off as the seasons went ("+fmtEff(net)+" overall)."};
+  } else if(maxLater>0 && minLater<0 && firstNZLater<0 && lastEff>0){
+    r={cls:"up",icon:"↩️",label:"bounced back",val:net,desc:"Dipped, then recovered to end strong ("+fmtEff(net)+")."};
+  } else {
+    r={cls:"mixed",icon:"🎢",label:"up & down",val:net,desc:"Swung both ways across the seasons ("+fmtEff(net)+" net)."};
+  }
+  return Object.assign(r,{spark});
+}
+function trajChipHTML(it){
+  const tj=seasonTrajectory(it);if(!tj)return "";
+  return `<div class="trajrow"><span class="traj ${tj.cls}" title="${esc(tj.desc)}">${tj.spark}<span class="ti">${tj.icon}</span>${tj.val!=null?`<span class="v">${fmtEff(tj.val)}</span> · `:""}${esc(tj.label)}</span></div>`;
+}
 function cardHTML(it){
   const st=it.status||"plan";
   const aoYears=it._example?[]:aotyYearsFor(it.id);
@@ -1334,6 +1431,7 @@ function cardHTML(it){
         <span class="stchip">${esc(ST_LABEL[st]||st)}</span>
         <span class="cmeta">${metaLine||"&nbsp;"}</span>
       </div>
+      ${it._example?"":trajChipHTML(it)}
       ${it._example?"":(()=>{
         const em=emoList(it), hasTake=!!it.review;
         const left=
@@ -1563,6 +1661,7 @@ $("#subBubbles").addEventListener("click",e=>{const b=e.target.closest("[data-ax
 $("#band").addEventListener("click",e=>{const d=e.target.closest("[data-dist]");if(d){lsSet("celarchive.distMode",d.dataset.dist);renderBand();return;}
   const bk=e.target.closest("[data-bucket]");if(bk){const s=BAND_SETS[bk.dataset.bucket];if(s)openSetObj(s);return;}
   const ye=e.target.closest("[data-yrexp]");if(ye){lsSet("celarchive.yrExpand",ye.dataset.yrexp==="1"?"1":"0");renderBand();return;}
+  const yec=e.target.closest("[data-yrexpc]");if(yec){lsSet("celarchive.yrExpandC",yec.dataset.yrexpc==="1"?"1":"0");renderBand();return;}
   const yr=e.target.closest("[data-year]");if(yr){const s=BAND_YEAR_SETS[yr.dataset.year];if(s)openSetObj(s);return;}
   const ts=e.target.closest("[data-tileset]");if(ts){const s=BAND_TILE_SETS[ts.dataset.tileset];if(s)openSetObj(s);}});
 /* stats & taste collapsible */
