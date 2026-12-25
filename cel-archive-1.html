@@ -419,6 +419,14 @@ details.opt[open] summary{margin-bottom:10px}
 .grow .gtrack b{display:block;height:100%;background:var(--accent);border-radius:5px}
 .grow .gn{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:24px;text-align:right}
 .grow .ga{font-family:var(--mono);font-size:12px;min-width:34px;text-align:right}
+/* genre count-mode toggle + show-all */
+.gbars .gkhead{align-items:center;gap:8px;flex-wrap:wrap;row-gap:6px}
+.gbars .gksub{text-transform:none;letter-spacing:0;font-weight:600;color:var(--muted);opacity:.85;font-size:10.5px;margin-top:-2px}
+.gmodes{display:inline-flex;gap:4px;background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:2px}
+.gmode{border:none;background:none;color:var(--muted);font:inherit;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:4px 10px;border-radius:999px;cursor:pointer;line-height:1}
+.gmode.on{background:var(--accent);color:var(--accent-ink)}
+.gmoreBtn{margin-top:4px;align-self:flex-start;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);font-weight:700;font-size:12px;padding:6px 12px;border-radius:8px;cursor:pointer}
+.gmoreBtn:hover{border-color:var(--accent);color:var(--accent)}
 .gl-sec{display:flex;flex-direction:column;gap:8px}
 .gl-sec h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-top:4px}
 .gl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin:0}
@@ -724,10 +732,21 @@ const EMO=[
   {k:"bored",    e:"😑", l:"Bored me"}];
 const EMO_BY=Object.fromEntries(EMO.map(o=>[o.k,o]));
 function emoList(it){return (it&&Array.isArray(it.emotions)?it.emotions:[]).map(k=>EMO_BY[k]).filter(Boolean);}
-/* ---- Shelves view: one main genre per show (specific beats generic) ---- */
-const GENRE_PRIORITY=["Isekai","Mecha","Mahou Shoujo","Idol","Sports","Music","Martial Arts","Cultivation","Wuxia","Xianxia","Space","Vampire","Detective","Military","Historical","Psychological","Mystery","Horror","Thriller","Supernatural","Sci-Fi","Slice of Life","Iyashikei","Harem","Ecchi","Romance","School","Fantasy","Adventure","Action","Drama","Parody","Comedy","Family","Kids"];
+/* ---- Shelves view: one main genre per show ----
+   The main genre is the RAREST of a show's tags across your library — the tag
+   that most distinguishes it. Broad tags (Action, Fantasy, Comedy) sit on lots
+   of shows, so they lose to a niche tag (Ecchi, Mecha, Iyashikei) whenever one
+   is present. No hand-ranked list: your own collection decides, and it adapts
+   as you add titles. Ties fall to the show's own tag order (primary first). */
 const POKEMON_RE=/pokemon|pocket monsters/i;
 const deaccent=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"");
+let GFREQ=null; /* library-wide genre counts; cleared at each top-level render */
+function genreFreqMap(){
+  const m={};(typeof items==="function"?items():[]).forEach(x=>{
+    if(isAdultTitle&&isAdultTitle(x))return; /* keep adult titles out of the counts */
+    ((x&&x.genres)||[]).forEach(g=>{if(g)m[g]=(m[g]||0)+1});
+  });return m;
+}
 function mainGenreOf(it){
   if(it&&it.mainGenre)return it.mainGenre; /* manual override wins */
   if(it&&it.kind==="cartoon"&&it.sub==="superhero")return "Superhero"; /* your manual Cartoon type */
@@ -736,8 +755,10 @@ function mainGenreOf(it){
   if(POKEMON_RE.test(t))return "Pokémon";
   const gs=(it&&it.genres)||[];
   if(!gs.length)return "Unsorted";
-  let best=gs[0],bi=1e9;
-  gs.forEach(g=>{const i=GENRE_PRIORITY.indexOf(g),rank=i<0?500:i;if(rank<bi){bi=rank;best=g}});
+  const f=GFREQ||(GFREQ=genreFreqMap());
+  /* rarest tag across the library is the most defining → main genre */
+  let best=gs[0],bestF=Infinity;
+  gs.forEach(g=>{const fr=f[g]||1;if(fr<bestF){bestF=fr;best=g}});
   return best;
 }
 function shelfNames(){const s=new Set();(typeof items==="function"?items():[]).forEach(x=>{if(x&&x.mainGenre)s.add(x.mainGenre)});return [...s].sort();}
@@ -1166,6 +1187,7 @@ function buildYearHist(doneY,o){
   </div>`;
 }
 function renderTaste(){
+  GFREQ=null; /* recompute genre rarity from the current library */
   const el=$("#taste");
   const src=(isExampleMode()?EXAMPLES:items()).filter(x=>!isAdultTitle(x)); /* hentai excluded from taste charts */
   const done=src.filter(x=>x.status==="completed");
@@ -1240,8 +1262,20 @@ function renderTaste(){
     card("rec","Keeping up",recent.length,`titles released ${nowY-3}–${nowY}`,recent,`Released ${nowY-3}–${nowY}`)
   ].join("");
   const raterHTML=raterPanelHTML(rated.filter(x=>x.alScore!=null&&x.score));
-  const top=gl.slice(0,8),maxC=Math.max(1,...top.map(x=>x.all.length));
-  top.forEach(x=>{sets["bg:"+x.k]={title:x.k,items:[...x.all].sort(bySc)}});
+  // Two ways to count genres:
+  //  • "all"  — a show tagged Action+Drama counts under BOTH (totals exceed library size)
+  //  • "main" — each show counts once, under its single main genre (no double-counting)
+  const glMain=group(done,x=>mainGenreOf(x)).sort(byCount);
+  const genreMode=(lsGet("celarchive.genreMode")==="main")?"main":"all";
+  const genreExpand=lsGet("celarchive.genreExpand")==="1";
+  const glActive=(genreMode==="main")?glMain:gl;
+  const gPrefix=(genreMode==="main")?"bgm:":"bg:";
+  const GCOLLAPSE=10;
+  const gShown=genreExpand?glActive:glActive.slice(0,GCOLLAPSE);
+  const maxC=Math.max(1,...glActive.map(x=>x.all.length));
+  // register click-sets for EVERY genre in both modes so popups work in either view
+  gl.forEach(x=>{sets["bg:"+x.k]={title:x.k,items:[...x.all].sort(bySc)}});
+  glMain.forEach(x=>{sets["bgm:"+x.k]={title:x.k+" · main genre",items:[...x.all].sort(bySc)}});
   dl.forEach(x=>{sets["bd:"+x.k]={title:DEMO_LABEL[x.k],items:[...x.all].sort(bySc)}});
   // Recent genre chart uses the 20 most recently added titles (createdAt), with
   // updatedAt as a compatibility fallback for older library entries.
@@ -1260,7 +1294,8 @@ function renderTaste(){
   TASTE_SETS=sets;
   el.innerHTML=`<div class="thead"><h2>Your taste</h2><button type="button" class="linkbtn" data-terms="demographics">What do these terms mean?</button><button type="button" id="tasteTog" aria-expanded="${!hidden}">${hidden?"Show":"Hide"}</button></div>
     ${hidden?"":`<p class="help" style="margin:0">Tap any block or bar to see the shows behind it.</p>${raterHTML}<div class="tcards">${cards}</div>
-    ${top.length?`<div class="gbars"><span class="k"><span>Genres you watch most</span><span>titles · avg</span></span>${top.map(x=>bar("bg:"+x.k,x.k,x.all.length,maxC,avgOf(x.sc))).join("")}</div>`:""}
+    ${glActive.length?`<div class="gbars"><span class="k gkhead"><span>Genres you watch most</span><span class="gmodes"><button type="button" class="gmode${genreMode==="all"?" on":""}" data-gmode="all" title="A show counts under every genre it's tagged with">Every genre</button><button type="button" class="gmode${genreMode==="main"?" on":""}" data-gmode="main" title="Each show counts once, under its single main genre">Main only</button></span></span>
+    <span class="k gksub"><span>${genreMode==="main"?"each show counted once · "+glActive.length+" genres":"shows tagged in each genre · "+glActive.length+" total"}</span><span>titles · avg</span></span>${gShown.map(x=>bar(gPrefix+x.k,x.k,x.all.length,maxC,avgOf(x.sc))).join("")}${glActive.length>GCOLLAPSE?`<button type="button" class="gmoreBtn" data-gexpand="${genreExpand?0:1}">${genreExpand?"Show fewer":"Show all "+glActive.length+" genres"}</button>`:""}</div>`:""}
     ${dl.length?`<div class="gbars"><span class="k"><span>Demographics you watch</span><span>titles · avg</span></span>${dl.map(x=>bar("bd:"+x.k,DEMO_LABEL[x.k],x.all.length,dl[0].all.length,avgOf(x.sc))).join("")}</div>`:""}
     <div class="gbars"><span class="k"><span>Genres in your ${recentlyAdded.length} most recently added titles</span><span>titles · share of recent additions</span></span>${recentGenreBars||`<p class="help" style="margin:4px 0">Add genres to recent titles to build this chart.</p>`}</div>`}`;
   $("#tasteTog").onclick=()=>{lsSet("celarchive.tasteHidden",hidden?"0":"1");renderTaste()};
@@ -1278,6 +1313,8 @@ function openSetObj(set){
 }
 $("#taste").addEventListener("click",e=>{
   const tm=e.target.closest("[data-terms]");if(tm){openTerms(tm.dataset.terms);return}
+  const gm=e.target.closest("[data-gmode]");if(gm){lsSet("celarchive.genreMode",gm.dataset.gmode);renderTaste();return}
+  const gx=e.target.closest("[data-gexpand]");if(gx){lsSet("celarchive.genreExpand",gx.dataset.gexpand);renderTaste();return}
   const b=e.target.closest("[data-set]");if(b)openSet(b.dataset.set);
 });
 function raterPanelHTML(pairs){
@@ -1588,6 +1625,7 @@ function renderAoty(){
 }
 function render(){
   if(!store.loaded){$("#grid").innerHTML="";$("#emptySlot").innerHTML=`<div class="loading">Opening your library…</div>`;return}
+  GFREQ=null; /* recompute genre rarity from the current library */
   if(state.status!=="hidden")hiddenUnlocked=false;
   renderBand();renderTaste();renderAoty();renderRail();renderSelects();
   const list=viewItems();
