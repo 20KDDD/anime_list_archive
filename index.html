@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cel Archive</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=IBM+Plex+Mono:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head><body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <span class="perf" aria-hidden="true"><i></i><i></i><i></i></span>
+      <h1>Cel Archive</h1>
+    </div>
+    <span class="sync" id="sync">Connecting…</span>
+    <div class="actions">
+      <button class="btn primary" id="btnAdd">+ Add title</button>
+      <button class="btn" id="btnBulk">Bulk import</button>
+      <button class="btn" id="btnXlsx">Share as Excel</button>
+      <button class="btn ghost" id="btnTerms">Terms</button>
+      <div class="menu">
+        <button class="btn ghost" id="btnMenu" aria-haspopup="true" aria-expanded="false">More ▾</button>
+        <div class="pop" id="menuPop" hidden>
+          <button id="mExportJson">Save backup file (move to another device)</button>
+          <button id="mExportCsv">Download spreadsheet (.csv)</button>
+          <button id="mImportJson">Load backup file…</button>
+          <button id="mPosters">Find missing posters</button>
+          <button id="mComm">Refresh community scores</button>
+          <button id="mOmdb">Movie ratings key…</button>
+          <hr>
+          <button id="mDeleteAll" style="color:var(--st-dropped)">Delete entire library…</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <button class="statsToggle" id="statsToggle" aria-expanded="false" type="button">▸ Stats &amp; taste</button>
+  <section class="collapsibleStats" id="collapsibleStats" hidden>
+    <section class="band" id="band" aria-label="Library summary"></section>
+    <section class="taste" id="taste" aria-label="Your taste"></section>
+    <section class="aoty" id="aoty" aria-label="Anime of the Year"></section>
+  </section>
+
+  <div class="libwrap">
+    <nav class="rail" id="rail" aria-label="Browse library"></nav>
+    <div class="libmain">
+      <div class="subbubbles" id="subBubbles" hidden aria-label="Cartoon subcategories"></div>
+        <div class="fbar">
+          <input type="search" id="fq" placeholder="Search by title or genre" aria-label="Search titles">
+          <button type="button" class="filtbtn" id="filtBtn" aria-expanded="false" aria-controls="filterSheet">Filters <span class="fbadge" id="filtBadge">0</span></button>
+          <button type="button" class="fclear" id="filtClear">Clear</button>
+          <div class="filtersheet floating" id="filterSheet">
+        <div class="field"><label for="fgenre">Genre</label><select id="fgenre"></select></div>
+        <div class="field"><label for="fdemo">Demographic</label><select id="fdemo"></select></div>
+        <div class="field"><label for="frating">My score</label><select id="frating">
+          <option value="">All ratings</option>
+          <option value="10">10</option>
+          <option value="9">9</option>
+          <option value="8">8</option>
+          <option value="7">7</option>
+          <option value="6">6</option>
+          <option value="5">5</option>
+          <option value="4">4</option>
+          <option value="3">3</option>
+          <option value="2">2</option>
+          <option value="1">1</option>
+          <option value="none">Unrated</option>
+        </select></div>
+        <div class="field"><label for="ffan">Fan score</label><select id="ffan">
+          <option value="">All fan scores</option>
+          <option value="10">10</option>
+          <option value="9">9</option>
+          <option value="8">8</option>
+          <option value="7">7</option>
+          <option value="6">6</option>
+          <option value="5">5</option>
+          <option value="4">4</option>
+          <option value="3">3</option>
+          <option value="2">2</option>
+          <option value="1">1</option>
+          <option value="none">No fan score</option>
+        </select></div>
+        <div class="field"><label for="fyear">Release year</label><select id="fyear"><option value="">All years</option></select></div>
+        <div class="field"><label for="fsort">Sort</label><select id="fsort">
+          <option value="updated">Recently updated</option>
+          <option value="updated_asc">Least recently updated</option>
+          <option value="title">Title A–Z</option>
+          <option value="score">Score, high to low</option>
+          <option value="score_asc">Score, low to high</option>
+          <option value="year_desc">Release year, newest</option>
+          <option value="year_asc">Release year, oldest</option>
+          <option value="watched">Year watched, newest</option>
+          <option value="emotion">Shows I reacted to</option>
+        </select></div>
+          </div>
+        </div>
+      <div id="bannerSlot"></div>
+      <div id="viewbar" class="viewbar">
+        <div class="vtoggle">
+          <button type="button" data-view="grid">▦ Grid</button>
+          <button type="button" data-view="shelves">▤ Shelves</button>
+        </div>
+        <label class="vgroup" id="vgroupWrap" hidden>Group by
+          <select id="shelfGroupSel"><option value="genre">Main genre</option><option value="status">Status</option></select>
+        </label>
+      </div>
+      <div id="seeallSlot"></div>
+      <div id="grid" class="grid"></div>
+      <div id="shelves" class="shelves" hidden></div>
+      <div id="emptySlot"></div>
+      <div id="moreSlot"></div>
+    </div>
+  </div>
+</div>
+
+<div id="sheetSlot"></div>
+<input type="file" id="fileText" accept=".txt,.csv,.tsv,.md,text/plain,text/csv" hidden>
+<input type="file" id="fileJson" accept=".json,application/json" hidden>
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/app.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/characters.js"></script>
+<script src="js/reading.js"></script>
+<script src="js/halloffame.js"></script>
+<script src="js/achievements.js"></script>
+<script src="js/crown.js"></script>
+<script src="js/upcoming.js"></script>
+<script src="js/discover.js"></script>
+</body></html>
